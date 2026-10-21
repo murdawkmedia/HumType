@@ -1,0 +1,16 @@
+Local Voice Android — personal offline dictation
+
+Parakeet TDT 0.6B v3, NVIDIA: Creative Commons Attribution 4.0.
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3
+https://creativecommons.org/licenses/by/4.0/
+INT8 ONNX conversion by csukuangfj, revision 2bda32ec70b097a55adaa07d9a7173915b43cc78:
+https://huggingface.co/csukuangfj/sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8
+The model is downloaded separately by explicit setup. No model bytes are in this APK.
+
+Sherpa-ONNX 1.13.8, k2-fsa contributors, Apache License 2.0.
+Commit 11afbd009a7f8c08f4bcf2fc1b265d0df4670fbf. Full license accompanies this notice.
+ONNX Runtime, Microsoft Corporation, MIT license (included).
+Kotlin standard library 2.2.10, JetBrains and contributors, Apache 2.0 (included).
+Gradle wrapper is retained under its upstream Apache 2.0 license.
+
+This independent app uses public Android APIs and the public interaction description of Wispr Flow. No Wispr binary, service protocol, cloud account or Pebble code/model is included.

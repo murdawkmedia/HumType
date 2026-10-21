@@ -1,0 +1,9 @@
+.gradle/
+**/build/
+local.properties
+*.jks
+*.keystore
+*.aar
+*.onnx
+.cache/
+artifacts/

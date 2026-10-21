@@ -1,0 +1,9 @@
+package com.murphy.localvoice;
+import android.app.Application;
+public final class VoiceApplication extends Application {
+  @Override
+  public void onTrimMemory(int level) {
+    super.onTrimMemory(level);
+    CaptureService.trimIdleModel();
+  }
+}

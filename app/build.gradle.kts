@@ -1,0 +1,22 @@
+plugins { id("com.android.application") }
+val selectedAbis = providers.gradleProperty("localVoiceAbi").orElse("arm64-v8a,x86_64").get().split(",")
+require(selectedAbis.isNotEmpty() && selectedAbis.all { it in listOf("arm64-v8a", "x86_64") }) { "Unsupported Local Voice ABI" }
+android {
+ useLibrary("android.test.runner", false)
+ useLibrary("android.test.base", false)
+ namespace = "com.murphy.localvoice"
+ compileSdk = 37
+ defaultConfig { applicationId = "com.murphy.localvoice"; minSdk = 33; targetSdk = 37; versionCode = 2; versionName = "0.1.0-alpha2"; testInstrumentationRunner = "com.murphy.localvoice.LocalVoiceTestRunner"; ndk { abiFilters += selectedAbis } }
+ compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+ signingConfigs { create("personal") {
+   val keys = System.getenv("LOCAL_VOICE_SIGNING_DIR")?.let { file(it) }
+   if (keys != null && keys.resolve("local-voice.jks").isFile) {
+    storeFile = keys.resolve("local-voice.jks")
+    storePassword = keys.resolve("store-password").readText().trim()
+    keyAlias = "localvoice"; keyPassword = storePassword
+   }
+ } }
+ buildTypes { getByName("release") { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("personal").takeIf { it.storeFile != null } } }
+ packaging { jniLibs { useLegacyPackaging = false } }
+}
+dependencies { implementation("org.jetbrains.kotlin:kotlin-stdlib:2.2.10"); implementation(files("libs/sherpa-onnx-1.13.8.aar")); testImplementation("junit:junit:4.13.2") }
