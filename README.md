@@ -5,12 +5,44 @@ to start/stop, or hold it while speaking. Wait for **Listening** before speaking
 Parakeet v3 transcribes on the device after Stop; text is inserted at the cursor
 without pressing Send or Enter.
 
-Version **0.1.0-alpha2** adds optional light English filler cleanup and a view of
-original recognition. It removes clear um/uh and comma-delimited hesitation ah,
-while preserving quoted text, code, URLs, acronyms and wording. Turn cleanup off for
-verbatim dictation or other languages. The original and processed result are saved
-together before successful audio is removed. Failed/interrupted audio stays private
-for Retry or Discard. Prior plain-text results remain readable.
+The original recognition and processed transcript are saved together before
+successful audio is removed. If the microphone is silenced or its route changes,
+Local Voice tries to transcribe at least half a second of valid audio for manual
+Insert or Copy. Short or failed recordings stay private for Retry or Discard.
+Prior plain-text results remain readable.
+
+## Dictation settings in this source tree
+
+- **Auto** uses Casual in recognized chat apps and Formal elsewhere. Casual drops
+  the final period of a single sentence. Formal keeps it. **Raw** and recognized
+  code apps use only dictionary replacements. App matching uses the package name
+  at the start of dictation.
+- **Off** keeps hesitations and spoken numbers. **Light** removes clear English
+  hesitations and formats dates, amounts, email addresses and short lists.
+  Say “one pack two walk three drive” for bullets or “number one pack number
+  two walk number three drive” for numbered steps.
+- Both levels recognize spoken punctuation and paragraph breaks. “Remove the
+  comma” stays literal. Single-line fields and editors with a Send action get
+  spaces in place of line breaks, including when inserting an original.
+- **Undo spoken corrections** works independently. “Meet Tuesday, actually,
+  Wednesday” becomes “Meet Wednesday”. Disable it to keep both attempts.
+- **Personal dictionary** lets you add a replacement or tap an entry to remove
+  it. Import merges a pasted Linux replacements map such as
+  `{"local voice":"Local Voice"}` or an array of `spoken`/`written` or `from`/`to` pairs.
+  Matching ignores case and prefers the longest whole phrase. Entries stay local.
+- Choose **Insert original** or **Insert into the current field**, return to the
+  editor and tap the matching floating action. Choosing a version never inserts
+  into an unattended field. When automatic insertion is unavailable, **Copy**
+  appears beside Insert for five seconds. The app marks copied text as sensitive.
+- Pick a floating button size and opacity. Drag the mic to snap it to either
+  edge. Tap **×** to cancel recording or transcription. A second tap within
+  500 ms of starting cancels. After Stop or Cancel, wait 500 ms to start again.
+- The button hides in password, number, phone and incognito fields, and in a
+  curated list of banking, payment, password manager and authenticator apps.
+  This list cannot cover every sensitive app.
+- Model verification and loading start during recording. At nine minutes a
+  double vibration and notification warn that one minute remains. At ten
+  minutes recording stops and transcription starts automatically.
 
 Android 13+ is required. Initial verification uses an Android 17 emulator with
 16 KiB pages; physical device performance and editor compatibility need testing.

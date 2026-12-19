@@ -1,5 +1,7 @@
 package com.murphy.localvoice;
 import android.content.Context;
+import com.murphy.localvoice.core.AppStyleMode;
+import com.murphy.localvoice.core.DestinationGuard;
 import android.content.ContextWrapper;
 import android.test.InstrumentationTestCase;
 import java.io.*;
@@ -40,6 +42,25 @@ public final class RecoveryIntegrationTest extends InstrumentationTestCase {
   }
   private void publish(long generation) {
     VoiceController.publishResult(app, generation, "new generated result", false, false);
+  }
+  public void testPartialKeepsBoundStyleAndOffersManualDelivery() {
+    getInstrumentation().runOnMainSync(() -> {
+      DestinationGuard.Snapshot target = new DestinationGuard.Snapshot(
+          "com.Slack", 1, "field", 1, "a".repeat(64), 0, 0, false, false, true);
+      AppStyleMode previous = VoiceController.styleMode(app);
+      try {
+        VoiceController.setStyleMode(app, AppStyleMode.AUTO);
+        long g = VoiceController.arm(target);
+        VoiceController.publishResult(app, g, "All set.", false, false, true);
+        assertNull(VoiceController.guard.claimCommit(g, target));
+      } finally {
+        VoiceController.setStyleMode(app, previous);
+      }
+    });
+    assertEquals("All set", VoiceController.lastResult(app));
+    assertEquals("All set.", VoiceController.rawResult(app));
+    assertTrue(VoiceController.message().contains("Partial transcript"));
+    assertFalse(VoiceController.audio(app).exists());
   }
   public void testAndroidCleanupPreservesUnicodeWordsAndLiterals() {
     assertEquals("Keep éum umé and `uh`.", com.murphy.localvoice.core.HesitationCleanup.process("Keep éum umé and `uh`.", true));

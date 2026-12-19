@@ -7,27 +7,42 @@ import java.util.regex.*;
 public final class HesitationCleanup {
   // Android rejects UNICODE_CHARACTER_CLASS. Spell out Unicode word characters
   // so Android ICU and the Java-only tests share the same literal boundaries.
-  private static final String WORD_CHARS = "\\p{L}\\p{M}\\p{N}\\p{Pc}\\u200C\\u200D";
-  private static final String WORD = "[" + WORD_CHARS + "]";
-  private static final Pattern LITERALS = Pattern.compile(
+  static final String WORD_CHARS = "\\p{L}\\p{M}\\p{N}\\p{Pc}\\u200C\\u200D";
+  static final String WORD = "[" + WORD_CHARS + "]";
+  static final Pattern LITERALS = Pattern.compile(
       "```[\\s\\S]*?```|`[^`\\n]*`|\"[^\"\\n]*\"|“[^”]*”|‘[^’\\n]*’|"
           + "(?<!" + WORD + ")'[^'\\n]*'(?!" + WORD + ")|https?://[^\\s]+|[^\\s]+@[^\\s]+");
-  private static final Pattern FILLERS = Pattern.compile(
+  static final Pattern FILLERS = Pattern.compile(
       "(?<![" + WORD_CHARS + "./@\\\\'’\\-])(?:[Uu]m{1,3}|[Uu]h{1,3}|[Uu]hm{1,2}|ah{1,3})(?![" + WORD_CHARS + "/@\\\\'’\\-])");
+  // Other interjections can carry meaning. Only remove er/erm between pauses.
+  private static final Pattern LIGHT_FILLERS = Pattern.compile(
+      FILLERS.pattern() + "|(?<=,)[ \\t]*[Ee]rm{0,2}(?=[ \\t]*,)");
   private static final Pattern FILENAME = Pattern.compile("^\\." + WORD);
   private static final Pattern BEFORE_COMMA = Pattern.compile(",[ \\t]*$");
   private static final Pattern AFTER_COMMA = Pattern.compile("^[ \\t]*,[ \\t]*" + WORD);
   private static final Pattern TRAILING = Pattern.compile("^[ \\t]*(?:,[ \\t]*)?");
   private static final Pattern SENTENCE_END = Pattern.compile("[.!?]\\s*$");
   private static final Pattern LETTERS = Pattern.compile("^\\p{L}+");
+  private static final Pattern PAUSE_ONLY = Pattern.compile(
+      "\\b(?:please|can|could|will|would|should|must|it|(?:i|you|he|she|we|they)['’](?:d|ll|ve|re|m|s))\\z",
+      Pattern.CASE_INSENSITIVE);
   private HesitationCleanup() {}
 
   public static String process(String original, boolean enabled) {
     if (!enabled) return original;
+    return clean(original, List.of(), false);
+  }
+
+  static String clean(String original, List<TextPostProcessor.Span> spans, boolean light) {
     List<int[]> protectedRanges = new ArrayList<>(), matches = new ArrayList<>();
-    Matcher literal = LITERALS.matcher(original), filler = FILLERS.matcher(original);
+    for (TextPostProcessor.Span span : spans) protectedRanges.add(new int[]{span.start(),span.end()});
+    Matcher literal = LITERALS.matcher(original), filler = (light ? LIGHT_FILLERS : FILLERS).matcher(original);
     while (literal.find()) protectedRanges.add(new int[]{literal.start(), literal.end()});
-    while (filler.find()) matches.add(new int[]{filler.start(), filler.end()});
+    while (filler.find()) {
+      int start = filler.start();
+      while (start < filler.end() && Character.isWhitespace(original.charAt(start))) start++;
+      matches.add(new int[]{start, filler.end()});
+    }
     String text = original;
     for (int i = matches.size() - 1; i >= 0; i--) {
       int start = matches.get(i)[0], end = matches.get(i)[1];
@@ -50,7 +65,9 @@ public final class HesitationCleanup {
         while (end < text.length() && (text.charAt(end) == ' ' || text.charAt(end) == '\t')) end++;
       }
       String suffix = text.substring(end);
-      if (sentence && Character.isUpperCase(token.charAt(0))) {
+      boolean literalNext = false;
+      for (TextPostProcessor.Span span : spans) if (span.start() == end) literalNext = true;
+      if (!literalNext && sentence && Character.isUpperCase(token.charAt(0))) {
         Matcher word = LETTERS.matcher(suffix);
         if (word.find() && word.group().equals(word.group().toLowerCase(Locale.ROOT))) {
           int first = Character.charCount(suffix.codePointAt(0));
@@ -58,11 +75,15 @@ public final class HesitationCleanup {
         }
       }
       if (comma && !suffix.isEmpty() && !Character.isWhitespace(suffix.charAt(0))
-          && ".,;:!?".indexOf(suffix.charAt(0)) < 0) prefix += " ";
+          && ".,;:!?".indexOf(suffix.charAt(0)) < 0) {
+        if (light && trailing.group().contains(",") && !sentence
+            && (Backtrack.CUE.matcher(suffix).lookingAt() || !PAUSE_ONLY.matcher(prefix).find())) prefix += ",";
+        prefix += " ";
+      }
       else if (!suffix.isEmpty() && ".,;:!?".indexOf(suffix.charAt(0)) >= 0)
         prefix = prefix.replaceFirst("[ \\t]+$", "");
       text = prefix + suffix;
     }
-    return text.isBlank() ? original : text;
+    return !light && text.isBlank() ? original : text;
   }
 }

@@ -25,7 +25,28 @@ public final class VoiceAccessibilityService extends AccessibilityService {
   private AccessibilityNodeInfo previousNode;
   private WindowManager windows;
   private LinearLayout bubble;
-  private TextView mic, insert;
+  private TextView mic, insert, cancel, copy;
+  private static boolean copyPending;
+  private long copyUntil;
+  private boolean rightEdge;
+  private int sizePercent;
+  public static void offerCopy(boolean offer) {
+    copyPending = offer;
+    VoiceAccessibilityService service = instance.get();
+    if (service != null) service.copyUntil = 0;
+  }
+  public static void recordingFinished() {
+    VoiceAccessibilityService service = instance.get();
+    if (service != null && service.gestures != null) {
+      service.handler.removeCallbacks(service.held);
+      service.gestures.onFinished(SystemClock.uptimeMillis());
+    }
+  }
+  // A choice made in the activity still needs a tap on the focused editor's bubble.
+  private static boolean originalSelected;
+  public static void selectOriginal(boolean original) {
+    originalSelected = original;
+  }
   private WindowManager.LayoutParams layout;
   private boolean shown;
   private String previousState = "";
@@ -136,7 +157,9 @@ public final class VoiceAccessibilityService extends AccessibilityService {
       previousNode = node;
     }
     boolean secret =
-        node.isPassword() || protectedType(info.inputType) || protectedType(node.getInputType());
+        node.isPassword() || protectedType(info.inputType) || protectedType(node.getInputType())
+        || (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
+        || AppStyleClassifier.classify(info.packageName) == AppCategory.SENSITIVE;
     CharSequence text = secret ? null : node.getText();
     int begin = node.getTextSelectionStart(), end = node.getTextSelectionEnd();
     boolean observed = text != null && text.length() <= 65536 && begin >= 0 && end >= 0
@@ -147,8 +170,11 @@ public final class VoiceAccessibilityService extends AccessibilityService {
     boolean composingOrUnknown =
         compositionKnown ? (composing || begin != imeStart || end != imeEnd) : !empty;
     String fingerprint = observed ? DestinationGuard.fingerprint(text) : null;
+    boolean multiLine = (info.inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
+        && (info.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
+        && (info.imeOptions & EditorInfo.IME_MASK_ACTION) != EditorInfo.IME_ACTION_SEND;
     return new DestinationGuard.Snapshot(info.packageName, node.getWindowId(), "field-" + field,
-        session, fingerprint, begin, end, secret, composingOrUnknown, observed);
+        session, fingerprint, begin, end, secret, composingOrUnknown, observed, multiLine);
   }
   private static boolean protectedType(int type) {
     int cls = type & InputType.TYPE_MASK_CLASS;
@@ -157,13 +183,17 @@ public final class VoiceAccessibilityService extends AccessibilityService {
                && (variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
                    || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
                    || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD))
-        || (cls == InputType.TYPE_CLASS_NUMBER
-            && variation == InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        || cls == InputType.TYPE_CLASS_NUMBER || cls == InputType.TYPE_CLASS_PHONE;
   }
   /** True means a single asynchronous insert request was issued, never confirmed success. */
   public static boolean deliver(long generation, String text) {
     VoiceAccessibilityService s = instance.get();
-    return s != null && s.requestInsert(generation, text, false);
+    try {
+      return s != null && s.requestInsert(generation, text, false);
+    } catch (RuntimeException disconnected) {
+      // The editor or service can disappear while the final snapshot is taken.
+      return false;
+    }
   }
   private boolean requestInsert(long generation, String text, boolean explicit) {
     if (text == null || text.isEmpty())
@@ -180,7 +210,7 @@ public final class VoiceAccessibilityService extends AccessibilityService {
     if (token == null)
       return false;
     try {
-      connection.commitText(text, 1, null);
+      connection.commitText(TextPostProcessor.forDestination(text, token.target.multiLine), 1, null);
       return true;
     } catch (RuntimeException e) {
       return false;
@@ -190,7 +220,7 @@ public final class VoiceAccessibilityService extends AccessibilityService {
     if (s == null)
       return null;
     return new DestinationGuard.Snapshot(s.packageName, s.windowId, s.viewId, s.sessionId,
-        s.textFingerprint, s.selectionStart, s.selectionEnd, s.protectedField, false, s.observable);
+        s.textFingerprint, s.selectionStart, s.selectionEnd, s.protectedField, false, s.observable, s.multiLine);
   }
   /**
    * User explicitly requests insertion here; Android finalizes the keyboard's current composition
@@ -226,21 +256,34 @@ public final class VoiceAccessibilityService extends AccessibilityService {
       hide();
       return;
     }
-    if (!shown)
-      show();
+    if (!shown) show();
+    if (!shown) return;
+    applyAppearance();
     String state = VoiceController.status();
     mic.setText(VoiceController.isRecording() ? "Stop" : VoiceController.busy() ? "Wait" : "Mic");
     mic.setContentDescription(
         VoiceController.isRecording() ? "Stop dictation" : "Tap or hold to dictate");
-    insert.setVisibility(!VoiceController.busy() && !VoiceController.lastResult(this).isEmpty()
-            ? View.VISIBLE
-            : View.GONE);
+    String action = originalSelected ? "Insert original" : "Insert";
+    insert.setText(action);
+    insert.setContentDescription(action + " here and finish the current keyboard word");
+    boolean available = !VoiceController.busy() && !selectedText().isEmpty();
+    insert.setVisibility(available ? View.VISIBLE : View.GONE);
+    cancel.setVisibility(VoiceController.sessionActive() ? View.VISIBLE : View.GONE);
+    long now = SystemClock.uptimeMillis();
+    if (available && copyPending) {
+      copyPending = false;
+      copyUntil = now + 5000;
+    }
+    copy.setVisibility(available && now < copyUntil ? View.VISIBLE : View.GONE);
     if (state.equals("Listening") && !previousState.equals(state)) {
       Vibrator vibrator = getSystemService(Vibrator.class);
       if (vibrator != null)
         vibrator.vibrate(VibrationEffect.createOneShot(15, VibrationEffect.DEFAULT_AMPLITUDE));
     }
     previousState = state;
+  }
+  private String selectedText() {
+    return originalSelected ? VoiceController.rawResult(this) : VoiceController.lastResult(this);
   }
   private void show() {
     if (bubble == null) {
@@ -254,34 +297,42 @@ public final class VoiceAccessibilityService extends AccessibilityService {
       bg.setStroke(dp(1), 0xff8eddbb);
       bubble.setBackground(bg);
       bubble.setElevation(dp(6));
-      mic = new TextView(this);
-      mic.setTextSize(16);
-      mic.setTextColor(0xffddffed);
-      mic.setGravity(Gravity.CENTER);
-      mic.setMinWidth(dp(56));
-      mic.setMinHeight(dp(52));
-      mic.setFocusable(false);
+      mic = new MicButton();
+      mic.setOnClickListener(v -> {
+        // Accessibility activation has no pointer events.
+        long now = SystemClock.uptimeMillis();
+        if (beginGesture(now, 0, 0)) dispatch(gestures.onUp(now, 0, 0));
+      });
       bubble.addView(mic);
-      insert = new TextView(this);
-      insert.setText("Insert");
-      insert.setTextSize(14);
-      insert.setTextColor(0xff8eddbb);
-      insert.setGravity(Gravity.CENTER);
-      insert.setMinWidth(dp(58));
-      insert.setMinHeight(dp(52));
-      insert.setFocusable(false);
-      insert.setContentDescription(
-          "Insert the last transcript here and finish the current keyboard word");
-      bubble.addView(insert);
+      insert = actionButton("");
+      copy = actionButton("Copy");
+      cancel = actionButton("×");
+      cancel.setContentDescription("Cancel dictation");
+      cancel.setOnClickListener(v -> {
+        if (VoiceController.sessionActive()) {
+          recordingFinished();
+          VoiceController.cancel(this);
+        }
+      });
+      copy.setOnClickListener(v -> {
+        if (!VoiceController.busy() && VoiceController.copy(this, selectedText())) {
+          selectOriginal(false);
+          copy.setVisibility(View.GONE);
+        }
+      });
+      bubble.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+        if (shown && !dragging && r - l != oldR - oldL) positionAtEdge();
+      });
       insert.setOnClickListener(v -> {
         if (VoiceController.busy())
           return;
-        boolean requested = insertExplicit(VoiceController.lastResult(this));
+        boolean requested = insertExplicit(selectedText());
+        if (requested) selectOriginal(false);
+        offerCopy(!requested);
         VoiceController.set("Ready",
             requested ? "Insert requested. Nothing was sent."
                       : "Editor not ready for insertion. Copy is available in Local Voice.");
       });
-      mic.setOnTouchListener((v, event) -> touch(event));
     }
     layout = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, dp(60),
         WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
@@ -289,7 +340,13 @@ public final class VoiceAccessibilityService extends AccessibilityService {
             | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
         PixelFormat.TRANSLUCENT);
     layout.gravity = Gravity.TOP | Gravity.LEFT;
-    layout.x = getSharedPreferences("bubble", 0).getInt("x", dp(240));
+    SharedPreferences prefs = getSharedPreferences("bubble", MODE_PRIVATE);
+    int screen = windows.getCurrentWindowMetrics().getBounds().width();
+    rightEdge = prefs.getBoolean("right", prefs.getInt("x", screen) >= screen / 2);
+    layout.x = rightEdge ? screen : 0;
+    bubble.setLayoutDirection(rightEdge ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+    sizePercent = 0;
+    applyAppearance();
     layout.y = getSharedPreferences("bubble", 0).getInt("y", dp(300));
     clamp();
     try {
@@ -300,20 +357,65 @@ public final class VoiceAccessibilityService extends AccessibilityService {
       VoiceController.set("Setup needed", "Allow the floating button in Android settings.");
     }
   }
-  private boolean touch(android.view.MotionEvent event) {
-    long now = SystemClock.uptimeMillis();
-    float x = event.getRawX(), y = event.getRawY();
-    switch (event.getActionMasked()) {
+  private TextView actionButton(String caption) {
+    TextView view = new TextView(this);
+    view.setText(caption);
+    view.setTextColor(0xff8eddbb);
+    view.setGravity(Gravity.CENTER);
+    view.setFocusable(false);
+    bubble.addView(view);
+    return view;
+  }
+  private void applyAppearance() {
+    SharedPreferences prefs = getSharedPreferences("bubble", MODE_PRIVATE);
+    int size = prefs.getInt("size", 100);
+    float opacity = prefs.getInt("opacity", 100) / 100f;
+    if (sizePercent == size && layout.alpha == opacity) return;
+    sizePercent = size;
+    layout.alpha = opacity;
+    float scale = size / 100f;
+    for (TextView view : new TextView[]{mic, insert, copy, cancel}) {
+      view.setTextSize((view == cancel ? 24 : view == mic ? 16 : 14) * scale);
+      view.setMinWidth(Math.round(dp(56) * scale));
+      view.setMinHeight(Math.round(dp(52) * scale));
+    }
+    layout.height = Math.round(dp(52) * scale) + dp(8);
+    if (shown) windows.updateViewLayout(bubble, layout);
+  }
+  private boolean beginGesture(long now, float x, float y) {
+    if (gestures.tracking() || (VoiceController.busy() && !VoiceController.isRecording()))
+      return false;
+    DestinationGuard.Snapshot target = snapshot();
+    if (target == null || target.protectedField) return false;
+    gestures.onDown(now, x, y, VoiceController.isRecording(), target);
+    if (!gestures.tracking()) return false;
+    if (!VoiceController.busy()) VoiceController.arm(target);
+    return true;
+  }
+  private final class MicButton extends TextView {
+    private GestureMachine.Event tap;
+    MicButton() {
+      super(VoiceAccessibilityService.this);
+      setTextColor(0xffddffed);
+      setGravity(Gravity.CENTER);
+      setFocusable(false);
+    }
+    @Override public boolean performClick() {
+      if (tap == null) return super.performClick();
+      dispatch(tap);
+      return true;
+    }
+    @Override public boolean onTouchEvent(MotionEvent event) {
+      long now = SystemClock.uptimeMillis();
+      float x = event.getRawX(), y = event.getRawY();
+      switch (event.getActionMasked()) {
       case MotionEvent.ACTION_DOWN:
+        dragging = false;
+        if (!beginGesture(now, x, y)) return false;
         downX = x;
         downY = y;
         startX = layout.x;
         startY = layout.y;
-        dragging = false;
-        DestinationGuard.Snapshot target = snapshot();
-        if (!VoiceController.busy())
-          VoiceController.arm(target);
-        gestures.onDown(now, x, y, VoiceController.isRecording(), target);
         handler.postDelayed(held, 350);
         return true;
       case MotionEvent.ACTION_MOVE:
@@ -332,26 +434,34 @@ public final class VoiceAccessibilityService extends AccessibilityService {
         return true;
       case MotionEvent.ACTION_UP:
         handler.removeCallbacks(held);
-        dispatch(gestures.onUp(now, x, y));
-        if (dragging)
+        tap = gestures.onUp(now, x, y);
+        if (tap.action != GestureMachine.Action.NONE) performClick();
+        tap = null;
+        if (dragging) {
+          dragging = false;
+          int screen = windows.getCurrentWindowMetrics().getBounds().width();
+          layout.x = BubbleLayoutMath.snapX(layout.x, screen, bubble.getWidth(), dp(4));
+          rightEdge = layout.x > dp(4);
+          bubble.setLayoutDirection(rightEdge ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
+          if (shown) windows.updateViewLayout(bubble, layout);
           getSharedPreferences("bubble", 0)
               .edit()
+              .putBoolean("right", rightEdge)
               .putInt("x", layout.x)
               .putInt("y", layout.y)
               .apply();
+        }
         return true;
       case MotionEvent.ACTION_POINTER_DOWN:
-        handler.removeCallbacks(held);
-        if (gestures.onCancel().action == GestureMachine.Action.CANCEL)
-          VoiceController.interrupt(this);
-        return true;
       case MotionEvent.ACTION_CANCEL:
+        dragging = false;
         handler.removeCallbacks(held);
-        if (gestures.onCancel().action == GestureMachine.Action.CANCEL)
-          VoiceController.interrupt(this);
+        if (gestures.onCancel(now).action == GestureMachine.Action.CANCEL)
+          VoiceController.interrupt(VoiceAccessibilityService.this);
         return true;
       default:
         return true;
+      }
     }
   }
   private void dispatch(GestureMachine.Event event) {
@@ -375,12 +485,20 @@ public final class VoiceAccessibilityService extends AccessibilityService {
   }
   private void clamp() {
     android.graphics.Rect bounds = windows.getCurrentWindowMetrics().getBounds();
-    layout.x = Math.max(dp(4), Math.min(layout.x, bounds.width() - dp(128)));
+    int width = bubble.getWidth() > 0 ? bubble.getWidth() : dp(64);
+    layout.x = BubbleLayoutMath.clampX(layout.x, bounds.width(), width, dp(4));
     layout.y = Math.max(dp(32), Math.min(layout.y, bounds.height() - dp(80)));
   }
+  private void positionAtEdge() {
+    layout.x = rightEdge ? windows.getCurrentWindowMetrics().getBounds().width() : 0;
+    clamp();
+    windows.updateViewLayout(bubble, layout);
+  }
   private void hide() {
+    copyUntil = 0;
+    dragging = false;
     handler.removeCallbacks(held);
-    if (gestures != null && gestures.onCancel().action == GestureMachine.Action.CANCEL)
+    if (gestures != null && gestures.onCancel(SystemClock.uptimeMillis()).action == GestureMachine.Action.CANCEL)
       VoiceController.interrupt(this);
     if (shown) {
       try {

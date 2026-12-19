@@ -14,19 +14,29 @@ import java.util.concurrent.*;
 
 /** Explicit user recording; owns microphone, foreground notification and one recognition job. */
 public final class CaptureService extends Service {
-  private final ExecutorService worker = Executors.newSingleThreadExecutor();
+  private final ExecutorService sessions = Executors.newSingleThreadExecutor();
+  // Native model state lives exclusively on this worker, across service restarts.
+  private static final ExecutorService RECOGNITION = Executors.newSingleThreadExecutor();
+  private Future<?> warm;
   private volatile boolean stop, cancel, interrupted;
   private volatile AudioRecord recorder;
   private volatile Thread jobThread;
   private String pendingState, pendingMessage;
   private boolean running;
   private long generation;
-  private static final Object MODEL_LOCK = new Object();
   private static LocalRecognizer cachedModel;
   private static long lastUse;
+  private static final long IDLE_MS = 120_000;
+  private final Runnable captureWarning = () -> {
+    if (stop || recorder == null) return;
+    updateNotice("1 minute left");
+    Vibrator vibrator = getSystemService(Vibrator.class);
+    if (vibrator != null)
+      vibrator.vibrate(VibrationEffect.createWaveform(new long[]{0, 100, 80, 100}, -1));
+  };
   private final Runnable captureDeadline = () -> {
     stop = true;
-    closeMic();
+    stopMic();
   };
   private static final String CHANNEL = "dictation";
   private static final int NOTICE = 11;
@@ -47,16 +57,17 @@ public final class CaptureService extends Service {
     if ("INTERRUPT".equals(action)) {
       interrupted = true;
       stop = true;
-      closeMic();
+      stopMic();
       interruptJob();
       if (!running)
         stopSelf();
       return START_NOT_STICKY;
     }
     if ("CANCEL".equals(action)) {
+      VoiceAccessibilityService.recordingFinished();
       cancel = true;
       stop = true;
-      closeMic();
+      stopMic();
       interruptJob();
       if (!running)
         stopSelf();
@@ -64,7 +75,7 @@ public final class CaptureService extends Service {
     }
     if ("STOP".equals(action)) {
       stop = true;
-      closeMic();
+      stopMic();
       if (!running)
         stopSelf();
       return START_NOT_STICKY;
@@ -84,7 +95,7 @@ public final class CaptureService extends Service {
         throw new SecurityException();
       startForeground(NOTICE, notification("Starting microphone…"),
           ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE);
-      worker.execute(() -> {
+      sessions.execute(() -> {
         jobThread = Thread.currentThread();
         try {
           runSession("RETRY".equals(action));
@@ -108,14 +119,24 @@ public final class CaptureService extends Service {
   private void runSession(boolean retry) {
     File wav = VoiceController.audio(this);
     String completedText = null;
+    boolean partial = false;
+    warm = null;
     try {
       ModelRepository models = new ModelRepository(this);
       if (!models.isReady())
         throw new IOException("MODEL_NOT_READY");
-      if (retry)
+      if (retry) {
         WavCapture.recover(wav);
-      else
-        capture(wav);
+      } else {
+        try {
+          capture(wav, models);
+        } catch (IOException loss) {
+          if (cancel || interrupted || !WavReader.canSalvage(wav, loss.getMessage())) throw loss;
+          partial = true;
+        } finally {
+          closeMic();
+        }
+      }
       if (interrupted) {
         terminal("Recovery available",
             "Recording interrupted. Saved audio is available for Retry or Discard.");
@@ -131,14 +152,24 @@ public final class CaptureService extends Service {
         throw new IOException("NO_AUDIO");
       VoiceController.set("Loading model", "Microphone closed. Loading the offline model…");
       updateNotice("Preparing offline transcription…");
-      String text;
-      synchronized (MODEL_LOCK) {
-        if (cachedModel == null)
-          cachedModel = new LocalRecognizer(models.directory());
+      if (warm != null) warm.get();
+      Future<String> decode = RECOGNITION.submit(() -> {
+        loadModel(models);
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
         VoiceController.set("Transcribing", "Microphone closed. Transcribing on this phone…");
         updateNotice("Transcribing offline…");
-        text = cachedModel.transcribe(wav);
-        lastUse = SystemClock.elapsedRealtime();
+        try {
+          return cachedModel.transcribe(wav);
+        } finally {
+          lastUse = SystemClock.elapsedRealtime();
+        }
+      });
+      String text;
+      try {
+        text = decode.get();
+      } catch (InterruptedException cancelled) {
+        decode.cancel(true);
+        throw cancelled;
       }
       if (interrupted) {
         terminal("Recovery available",
@@ -173,11 +204,13 @@ public final class CaptureService extends Service {
       terminal(wav.exists() ? "Recovery available" : "Setup needed", detail);
     } finally {
       closeMic();
+      if (warm != null && !warm.isDone()) warm.cancel(true);
       String result = completedText;
+      boolean salvaged = partial;
       long completedGeneration = generation;
       String next = pendingState, detail = pendingMessage;
       if (result != null)
-        VoiceController.MAIN.post(() -> publishResult(result, wav));
+        VoiceController.MAIN.post(() -> publishResult(result, salvaged));
       else
         VoiceController.MAIN.post(() -> {
           if (generation != completedGeneration)
@@ -193,7 +226,7 @@ public final class CaptureService extends Service {
           } else if (next != null)
             VoiceController.set(next, detail);
         });
-      VoiceController.MAIN.postDelayed(CaptureService::releaseIdleModel, 120000);
+      VoiceController.MAIN.postDelayed(CaptureService::releaseIdleModel, IDLE_MS);
     }
   }
   private void terminal(String next, String message) {
@@ -205,11 +238,18 @@ public final class CaptureService extends Service {
     if (t != null)
       t.interrupt();
   }
-  private void publishResult(String result, File wav) {
+  private void publishResult(String result, boolean partial) {
     finish();
-    VoiceController.publishResult(this, generation, result, cancel, interrupted);
+    VoiceController.publishResult(this, generation, result, cancel, interrupted, partial);
   }
-  private void capture(File wav) throws IOException {
+  private static void loadModel(ModelRepository models) throws IOException {
+    if (cachedModel == null) {
+      // LocalRecognizer verifies every full SHA-256 before JNI initialization.
+      cachedModel = new LocalRecognizer(models.directory());
+      lastUse = SystemClock.elapsedRealtime();
+    }
+  }
+  private void capture(File wav, ModelRepository models) throws IOException {
     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
       throw new SecurityException("Microphone permission required");
     int min = AudioRecord.getMinBufferSize(
@@ -242,8 +282,14 @@ public final class CaptureService extends Service {
       throw new IOException("MIC_ROUTE");
     if (stop || cancel)
       return;
-    VoiceController.MAIN.postDelayed(captureDeadline, 600000);
     audio.startRecording();
+    VoiceController.MAIN.postDelayed(captureWarning, 540_000);
+    VoiceController.MAIN.postDelayed(captureDeadline, 600_000);
+    warm = RECOGNITION.submit(() -> {
+      loadModel(models);
+      return null;
+    });
+    int routeId = -1;
     byte[] buffer = new byte[3200];
     boolean ready = false;
     try (WavCapture output = new WavCapture(wav, WavCapture.MAX_BYTES)) {
@@ -252,39 +298,47 @@ public final class CaptureService extends Service {
             != PackageManager.PERMISSION_GRANTED)
           throw new IOException("MIC_PERMISSION_LOST");
         int n = audio.read(buffer, 0, buffer.length, AudioRecord.READ_BLOCKING);
-        AudioRecordingConfiguration configuration = audio.getActiveRecordingConfiguration();
-        if (configuration != null && configuration.isClientSilenced())
-          throw new IOException("MIC_SILENCED");
-        if (n < 0) {
-          if (stop || cancel)
-            break;
-          throw new IOException("MIC_READ");
+        if (!stop && !cancel) {
+          if (n == AudioRecord.ERROR_DEAD_OBJECT) throw new IOException("MIC_ROUTE");
+          AudioRecordingConfiguration configuration = audio.getActiveRecordingConfiguration();
+          if (configuration != null && configuration.isClientSilenced())
+            throw new IOException("MIC_SILENCED");
+          AudioDeviceInfo route = audio.getRoutedDevice();
+          if (!stop && routeId != -1 && (route == null || routeId != route.getId()))
+            throw new IOException("MIC_ROUTE");
+          if (route != null) routeId = route.getId();
+          if (n < 0) throw new IOException("MIC_READ");
         }
         if (n > 0) {
           output.append(buffer, n);
-          if (!ready) {
+          if (!ready && !stop) {
             ready = true;
             VoiceController.set("Listening", "Listening. Tap to stop or release your hold.");
             updateNotice("Listening — tap Stop when finished");
           }
         }
       }
-    } finally {
-      closeMic();
     }
   }
-  private synchronized void closeMic() {
-    VoiceController.microphoneClosed(generation);
+  // Unblock read on Stop, but release only after the capture thread leaves the read loop.
+  private synchronized void stopMic() {
+    VoiceController.MAIN.removeCallbacks(captureWarning);
     VoiceController.MAIN.removeCallbacks(captureDeadline);
     AudioRecord a = recorder;
-    recorder = null;
     if (a != null) {
       try {
         a.stop();
       } catch (IllegalStateException ignored) {
       }
-      a.release();
     }
+  }
+  private synchronized void closeMic() {
+    if (recorder == null) return;
+    stopMic();
+    recorder.release();
+    recorder = null;
+    VoiceController.microphoneClosed(generation);
+    VoiceController.MAIN.post(VoiceAccessibilityService::recordingFinished);
   }
   private Notification notification(String text) {
     PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
@@ -313,22 +367,20 @@ public final class CaptureService extends Service {
     stopSelf();
   }
   public static void trimIdleModel() {
-    if (!VoiceController.busy())
-      synchronized (MODEL_LOCK) {
-        if (cachedModel != null) {
-          cachedModel.close();
-          cachedModel = null;
-        }
-      }
+    RECOGNITION.execute(() -> releaseModel(true));
   }
   public static void releaseIdleModel() {
-    if (!VoiceController.busy())
-      synchronized (MODEL_LOCK) {
-        if (cachedModel != null && SystemClock.elapsedRealtime() - lastUse >= 120000) {
-          cachedModel.close();
-          cachedModel = null;
-        }
-      }
+    RECOGNITION.execute(() -> releaseModel(false));
+  }
+  private static void releaseModel(boolean trim) {
+    if (VoiceController.busy() || cachedModel == null) return;
+    long remaining = IDLE_MS - (SystemClock.elapsedRealtime() - lastUse);
+    if (!trim && remaining > 0) {
+      VoiceController.MAIN.postDelayed(CaptureService::releaseIdleModel, remaining);
+      return;
+    }
+    cachedModel.close();
+    cachedModel = null;
   }
   @Override
   public void onDestroy() {
@@ -338,8 +390,8 @@ public final class CaptureService extends Service {
       interruptJob();
     }
     stop = true;
-    closeMic();
-    worker.shutdown();
+    stopMic();
+    sessions.shutdown();
     super.onDestroy();
   }
   @Override

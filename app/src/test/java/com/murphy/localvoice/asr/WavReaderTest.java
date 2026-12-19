@@ -17,6 +17,14 @@ public final class WavReaderTest {
                 check(chunk[0] == .5f && chunk[32000] == .5f, "PCM scaling");
                 check(reader.nextChunk() == null, "end of recording");
             }
+            File partial = wav(dir, "partial.wav", 8000, (short) 1);
+            check(WavReader.canSalvage(partial, "MIC_SILENCED"), "salvage at half second");
+            check(WavReader.canSalvage(partial, "MIC_ROUTE"), "salvage on route loss");
+            check(!WavReader.canSalvage(partial, "MIC_PERMISSION_LOST"), "no permission bypass");
+            check(!WavReader.canSalvage(wav(dir, "short.wav", 7999, (short) 1), "MIC_ROUTE"),
+                    "short partial stays for retry");
+            try (RandomAccessFile f = new RandomAccessFile(partial, "rw")) { f.writeByte(0); }
+            expectIOException(() -> WavReader.canSalvage(partial, "MIC_ROUTE"), "invalid partial");
             rejects(dir, "riff", 0, new byte[]{'N'});
             rejects(dir, "wave", 8, new byte[]{'N'});
             rejects(dir, "format", 20, new byte[]{3, 0});

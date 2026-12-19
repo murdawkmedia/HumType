@@ -13,6 +13,50 @@ public final class CoreContractTest {
     private static int failed;
 
     public static void main(String[] args) throws Exception {
+        run("bounce uses second down even across 500 ms", () -> {
+            GestureMachine m = gesture();
+            m.onDown(0, 0, 0, false, snapshot());
+            action(m.onUp(100, 0, 0), GestureMachine.Action.START);
+            m.onDown(599, 0, 0, true, snapshot());
+            action(m.onUp(620, 0, 0), GestureMachine.Action.CANCEL);
+            m.onDown(1119, 0, 0, false, snapshot());
+            action(m.onTime(1700), GestureMachine.Action.NONE);
+            action(m.onUp(1800, 0, 0), GestureMachine.Action.NONE);
+        });
+        run("toggle stop and restart at exact boundary", () -> {
+            GestureMachine m = gesture();
+            m.onDown(0, 0, 0, false, snapshot());
+            m.onUp(100, 0, 0);
+            m.onDown(600, 0, 0, true, snapshot());
+            action(m.onUp(700, 0, 0), GestureMachine.Action.STOP);
+            m.onDown(1199, 0, 0, false, snapshot());
+            action(m.onUp(1199, 0, 0), GestureMachine.Action.NONE);
+            m.onDown(1200, 0, 0, false, snapshot());
+            action(m.onUp(1250, 0, 0), GestureMachine.Action.START);
+        });
+        run("owned hold cancellation debounces repeats", () -> {
+            GestureMachine m = gesture();
+            m.onDown(0, 0, 0, false, snapshot());
+            m.onTime(500);
+            action(m.onCancel(900), GestureMachine.Action.CANCEL);
+            m.onDown(1399, 0, 0, false, snapshot());
+            action(m.onUp(1410, 0, 0), GestureMachine.Action.NONE);
+        });
+        run("external cancel retires hold timer and debounces", () -> {
+            GestureMachine m = gesture();
+            m.onDown(0, 0, 0, false, snapshot());
+            m.onFinished(10);
+            action(m.onTime(501), GestureMachine.Action.NONE);
+            m.onDown(509, 0, 0, false, snapshot());
+            action(m.onUp(520, 0, 0), GestureMachine.Action.NONE);
+        });
+        run("snap uses actual bubble center and margins", () -> {
+            equal(4, BubbleLayoutMath.snapX(119, 320, 80, 4));
+            equal(236, BubbleLayoutMath.snapX(120, 320, 80, 4));
+            equal(156, BubbleLayoutMath.snapX(400, 320, 160, 4));
+            equal(0, BubbleLayoutMath.snapX(-50, 60, 80, 4));
+            equal(2, BubbleLayoutMath.snapX(20, 84, 80, 4));
+        });
         run("short tap starts at initial target", () -> {
             GestureMachine machine = gesture();
             DestinationGuard.Snapshot target = snapshot();
@@ -37,7 +81,7 @@ public final class CoreContractTest {
             same(target, start.target);
             action(machine.onTime(900), GestureMachine.Action.NONE);
             action(machine.onUp(1000, 0, 0), GestureMachine.Action.STOP);
-            action(machine.onCancel(), GestureMachine.Action.NONE);
+            action(machine.onCancel(700), GestureMachine.Action.NONE);
         });
         run("long release with delayed timer does not leave recording running", () -> {
             GestureMachine machine = gesture();
@@ -85,7 +129,7 @@ public final class CoreContractTest {
         run("cancel before recording causes no controller action", () -> {
             GestureMachine machine = gesture();
             machine.onDown(100, 0, 0, false, snapshot());
-            action(machine.onCancel(), GestureMachine.Action.NONE);
+            action(machine.onCancel(700), GestureMachine.Action.NONE);
             action(machine.onTime(800), GestureMachine.Action.NONE);
             action(machine.onUp(900, 0, 0), GestureMachine.Action.NONE);
         });
@@ -93,8 +137,8 @@ public final class CoreContractTest {
             GestureMachine machine = gesture();
             machine.onDown(100, 0, 0, false, snapshot());
             machine.onTime(600);
-            action(machine.onCancel(), GestureMachine.Action.CANCEL);
-            action(machine.onCancel(), GestureMachine.Action.NONE);
+            action(machine.onCancel(700), GestureMachine.Action.CANCEL);
+            action(machine.onCancel(700), GestureMachine.Action.NONE);
         });
         run("second pointer cannot replace initial binding", () -> {
             GestureMachine machine = gesture();
@@ -129,7 +173,7 @@ public final class CoreContractTest {
         run("old timer cannot start next gesture early", () -> {
             GestureMachine machine = gesture();
             machine.onDown(100, 0, 0, false, snapshot());
-            machine.onCancel();
+            machine.onCancel(200);
             machine.onDown(550, 0, 0, false, snapshot());
             action(machine.onTime(600), GestureMachine.Action.NONE);
             action(machine.onUp(650, 0, 0), GestureMachine.Action.START);

@@ -16,6 +16,7 @@ public final class DestinationGuard {
      */
     public static final class Snapshot {
         public final String packageName;
+        public final AppCategory category;
         public final int windowId;
         public final String viewId;
         public final long sessionId;
@@ -25,18 +26,28 @@ public final class DestinationGuard {
         public final boolean protectedField;
         public final boolean composing;
         public final boolean observable;
+        public final boolean multiLine;
 
         public Snapshot(String packageName, int windowId, String viewId, long sessionId,
                 String textFingerprint, int selectionStart, int selectionEnd,
                 boolean protectedField, boolean composing, boolean observable) {
+            this(packageName, windowId, viewId, sessionId, textFingerprint, selectionStart,
+                    selectionEnd, protectedField, composing, observable, false);
+        }
+
+        public Snapshot(String packageName, int windowId, String viewId, long sessionId,
+                String textFingerprint, int selectionStart, int selectionEnd,
+                boolean protectedField, boolean composing, boolean observable, boolean multiLine) {
+            this.multiLine = multiLine;
             this.packageName = packageName;
+            this.category = AppStyleClassifier.classify(packageName);
             this.windowId = windowId;
             this.viewId = viewId;
             this.sessionId = sessionId;
             this.textFingerprint = isFingerprint(textFingerprint) ? textFingerprint : null;
             this.selectionStart = selectionStart;
             this.selectionEnd = selectionEnd;
-            this.protectedField = protectedField;
+            this.protectedField = protectedField || category == AppCategory.SENSITIVE;
             this.composing = composing;
             this.observable = observable;
         }
@@ -142,7 +153,8 @@ public final class DestinationGuard {
                 && first.viewId.equals(second.viewId) && first.sessionId == second.sessionId
                 && first.textFingerprint.equals(second.textFingerprint)
                 && first.selectionStart == second.selectionStart
-                && first.selectionEnd == second.selectionEnd;
+                && first.selectionEnd == second.selectionEnd
+                && first.multiLine == second.multiLine;
     }
 
     private static boolean isFingerprint(String value) {

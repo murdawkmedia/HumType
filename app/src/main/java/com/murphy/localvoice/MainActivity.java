@@ -12,12 +12,20 @@ import android.view.*;
 import android.widget.*;
 import com.murphy.localvoice.accessibility.VoiceAccessibilityService;
 import com.murphy.localvoice.asr.ModelRepository;
+import com.murphy.localvoice.core.CleanupLevel;
+import com.murphy.localvoice.core.AppStyleMode;
+import com.murphy.localvoice.core.PersonalDictionary;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.concurrent.*;
 
 /** Explicit setup and private recovery. No audio starts when this activity opens. */
 public final class MainActivity extends Activity {
   private TextView status, result, rawResult, setup;
-  private CheckBox cleanup;
+  private RadioGroup cleanup;
+  private Spinner style;
+  private CheckBox backtrack;
+  private Button insertOriginal, dictionary;
   private Button start, download, retry, discard, insert;
   private final Handler handler = new Handler(Looper.getMainLooper());
   private static final ExecutorService SETUP = Executors.newSingleThreadExecutor();
@@ -91,40 +99,51 @@ public final class MainActivity extends Activity {
       }
     });
     button(body, "Cancel current dictation", () -> VoiceController.cancel(this));
-    cleanup = new CheckBox(this);
-    cleanup.setText("Light English filler cleanup (um, uh and clear hesitation ahs)");
-    cleanup.setChecked(VoiceController.cleanupEnabled(this));
-    cleanup.setOnCheckedChangeListener((button, enabled) -> VoiceController.setCleanupEnabled(this, enabled));
+    label(body, "Dictation style", 21, Color.WHITE);
+    style = selector(body, new String[]{"Auto", "Formal", "Casual", "Raw"},
+        VoiceController.styleMode(this).ordinal(),
+        index -> VoiceController.setStyleMode(this, AppStyleMode.values()[index]));
+    label(body, "Auto uses casual punctuation in chats and formal punctuation elsewhere. "
+        + "Raw and code apps apply only your dictionary.", 14, 0xffa4b9af);
+    label(body, "English cleanup", 21, Color.WHITE);
+    cleanup = new RadioGroup(this);
+    cleanup.setOrientation(LinearLayout.HORIZONTAL);
+    for (CleanupLevel level : CleanupLevel.values()) {
+      RadioButton choice = new RadioButton(this);
+      choice.setId(View.generateViewId());
+      choice.setText(level == CleanupLevel.LIGHT ? "Light" : "Off");
+      choice.setMinWidth(dp(96));
+      choice.setMinHeight(dp(48));
+      cleanup.addView(choice);
+      choice.setChecked(VoiceController.cleanupLevel(this) == level);
+      choice.setOnClickListener(v -> VoiceController.setCleanupLevel(this, level));
+    }
     body.addView(cleanup);
-    label(body, "Turn off for verbatim dictation or other languages. Original recognition is kept below.", 14, 0xffa4b9af);
+    label(body, "Light removes hesitations and formats amounts, dates, email and lists. "
+        + "Spoken punctuation, line breaks and dictionary entries work at both levels.", 14, 0xffa4b9af);
+    backtrack = new CheckBox(this);
+    backtrack.setText("Undo spoken corrections");
+    backtrack.setChecked(VoiceController.backtrackEnabled(this));
+    backtrack.setOnCheckedChangeListener((button, enabled) -> VoiceController.setBacktrackEnabled(this, enabled));
+    body.addView(backtrack);
+    label(body, "Say “meet Tuesday, actually, Wednesday” to keep “meet Wednesday”.", 14, 0xffa4b9af);
+    dictionary = button(body, "Personal dictionary", this::showDictionary);
     label(body, "Last transcript", 21, Color.WHITE);
-    result = label(body, "", 17, 0xffd9e5df);
-    result.setTextIsSelectable(true);
+    result = transcript(body, 17, 0xffd9e5df);
     CheckBox showRaw = new CheckBox(this);
     showRaw.setText("Show original recognition");
     body.addView(showRaw);
-    rawResult = label(body, "", 16, 0xffa4b9af);
-    rawResult.setTextIsSelectable(true);
+    rawResult = transcript(body, 16, 0xffa4b9af);
     rawResult.setVisibility(View.GONE);
     showRaw.setOnCheckedChangeListener((button, enabled) -> {
       rawResult.setVisibility(enabled ? View.VISIBLE : View.GONE);
       if (enabled) rawResult.setText(VoiceController.rawResult(this));
     });
-    insert = button(body, "Insert into the current field", () -> {
-      if (VoiceController.busy())
-        return;
-      String text = VoiceController.lastResult(this);
-      boolean requested = VoiceAccessibilityService.insertExplicit(text);
-      VoiceController.set("Ready",
-          requested ? "Insert requested. Nothing was sent."
-                    : "Focus a supported text field, then use the floating button’s result action "
-                  + "or Copy.");
-    });
+    insert = button(body, "Insert into the current field", () -> chooseInsert(false));
+    insertOriginal = button(body, "Insert original", () -> chooseInsert(true));
     button(body, "Copy transcript", () -> {
       String text = VoiceController.lastResult(this);
-      if (!text.isEmpty()) {
-        getSystemService(ClipboardManager.class)
-            .setPrimaryClip(ClipData.newPlainText("Local Voice", text));
+      if (VoiceController.copy(this, text)) {
         Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
       }
     });
@@ -138,6 +157,15 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Discard", (d, w) -> VoiceController.discard(this))
                 .setNegativeButton("Keep", null)
                 .show());
+    SharedPreferences bubble = getSharedPreferences("bubble", MODE_PRIVATE);
+    label(body, "Floating button size", 18, Color.WHITE);
+    selector(body, new String[]{"Compact", "Normal", "Large"},
+        (bubble.getInt("size", 100) - 85) / 15,
+        index -> bubble.edit().putInt("size", 85 + index * 15).apply());
+    label(body, "Floating button opacity", 18, Color.WHITE);
+    selector(body, new String[]{"60%", "80%", "100%"},
+        (bubble.getInt("opacity", 100) - 60) / 20,
+        index -> bubble.edit().putInt("opacity", 60 + index * 20).apply());
     label(body, "Offline by design", 21, Color.WHITE);
     label(body,
         "Recognition uses Parakeet TDT 0.6B v3 by NVIDIA (CC BY 4.0), with Sherpa-ONNX (Apache "
@@ -173,14 +201,91 @@ public final class MainActivity extends Activity {
         model && (!VoiceController.busy() || VoiceController.isRecording()) && !provisioning);
     download.setEnabled(!provisioning && !VoiceController.busy());
     result.setText(VoiceController.lastResult(this));
-    cleanup.setEnabled(!VoiceController.busy());
+    for (int i = 0; i < cleanup.getChildCount(); i++)
+      cleanup.getChildAt(i).setEnabled(!VoiceController.busy());
+    style.setEnabled(!VoiceController.busy());
+    backtrack.setEnabled(!VoiceController.busy());
+    dictionary.setEnabled(!VoiceController.busy());
     if (rawResult.getVisibility() == View.VISIBLE) rawResult.setText(VoiceController.rawResult(this));
     boolean recovery = VoiceController.audio(this).exists();
     retry.setEnabled(recovery && !VoiceController.busy());
     discard.setEnabled(recovery && !VoiceController.busy());
-    insert.setEnabled(false);
-    insert.setText("To insert: return to your text field and use the floating result button");
+    insert.setEnabled(!VoiceController.busy() && result.length() > 0);
+    insertOriginal.setEnabled(!VoiceController.busy() && VoiceController.result(this).exists());
   }
+  private void chooseInsert(boolean original) {
+    if (VoiceController.busy()) return;
+    String text = original ? VoiceController.rawResult(this) : VoiceController.lastResult(this);
+    if (text.isBlank()) return;
+    VoiceAccessibilityService.selectOriginal(original);
+    String action = original ? "Insert original" : "Insert";
+    String message = "Return to the text field and tap “" + action + "” on the floating button.";
+    VoiceController.set("Ready", message);
+    Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+  }
+
+  private void showDictionary() {
+    Map<String,String> entries = new LinkedHashMap<>(VoiceController.dictionary(this).entries());
+    String[] keys = entries.keySet().toArray(new String[0]);
+    String[] labels = new String[keys.length];
+    for (int i = 0; i < keys.length; i++) labels[i] = keys[i] + " → " + entries.get(keys[i]);
+    new AlertDialog.Builder(this)
+        .setTitle("Personal dictionary")
+        .setItems(labels, (dialog, index) -> new AlertDialog.Builder(this)
+            .setTitle("Remove replacement?")
+            .setMessage(labels[index])
+            .setPositiveButton("Remove", (d, w) -> {
+              entries.remove(keys[index]);
+              VoiceController.setDictionary(this, new PersonalDictionary(entries));
+              showDictionary();
+            })
+            .setNegativeButton("Cancel", (d, w) -> showDictionary()).show())
+        .setPositiveButton("Add phrase", (d, w) -> editDictionary(false))
+        .setNeutralButton("Import JSON", (d, w) -> editDictionary(true))
+        .setNegativeButton("Done", null).show();
+  }
+
+  private void editDictionary(boolean importing) {
+    LinearLayout fields = new LinearLayout(this);
+    fields.setOrientation(LinearLayout.VERTICAL);
+    fields.setPadding(dp(20), dp(8), dp(20), 0);
+    EditText spoken = new EditText(this);
+    spoken.setHint(importing ? "Paste JSON" : "Spoken word or phrase");
+    spoken.setSingleLine(!importing);
+    if (importing) spoken.setMaxLines(6);
+    fields.addView(spoken);
+    EditText written = new EditText(this);
+    written.setHint("Write as");
+    if (!importing) fields.addView(written);
+    AlertDialog dialog = new AlertDialog.Builder(this)
+        .setTitle(importing ? "Import replacements" : "Add replacement")
+        .setMessage(importing ? "Merge pairs like [{\"spoken\":\"local voice\",\"written\":\"Local Voice\"}] "
+            + "or a Linux replacements map. Matching entries will be updated." : "Matching phrases ignore case.")
+        .setView(fields)
+        .setPositiveButton(importing ? "Import" : "Save", null)
+        .setNegativeButton("Cancel", null).show();
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+      if (VoiceController.busy()) return;
+      try {
+        String input = spoken.getText().toString().strip();
+        Map<String,String> entries = new LinkedHashMap<>(VoiceController.dictionary(this).entries());
+        Map<String,String> incoming = importing ? PersonalDictionary.fromJson(input).entries()
+            : Map.of(input, written.getText().toString().strip());
+        if (incoming.isEmpty() || (!importing && incoming.get(input).isEmpty()))
+          throw new IllegalArgumentException("Enter a phrase and replacement");
+        for (Map.Entry<String,String> pair : incoming.entrySet()) {
+          entries.keySet().removeIf(key -> key.equalsIgnoreCase(pair.getKey()));
+          entries.put(pair.getKey(), pair.getValue());
+        }
+        VoiceController.setDictionary(this, new PersonalDictionary(entries));
+        dialog.dismiss();
+        showDictionary();
+      } catch (IllegalArgumentException invalid) {
+        spoken.setError(importing ? "Check the JSON and replacement pairs." : "Enter both phrases.");
+      }
+    });
+  }
+
   private void downloadModel() {
     if (provisioning || !VoiceController.beginSetup())
       return;
@@ -203,6 +308,38 @@ public final class MainActivity extends Activity {
         VoiceController.endSetup();
       }
     });
+  }
+  private Spinner selector(LinearLayout body, String[] choices, int selected,
+      java.util.function.IntConsumer save) {
+    Spinner spinner = new Spinner(this);
+    spinner.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, choices));
+    spinner.setSelection(selected);
+    spinner.setMinimumHeight(dp(48));
+    spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+      public void onItemSelected(AdapterView<?> parent, View v, int index, long id) {
+        save.accept(index);
+      }
+      public void onNothingSelected(AdapterView<?> parent) {}
+    });
+    body.addView(spinner);
+    return spinner;
+  }
+  private TextView transcript(LinearLayout body, int size, int color) {
+    // The selection toolbar must use the same sensitive clip as the Copy buttons.
+    TextView text = new TextView(this) {
+      @Override public boolean onTextContextMenuItem(int id) {
+        if (id != android.R.id.copy) return super.onTextContextMenuItem(id);
+        int a = getSelectionStart(), b = getSelectionEnd();
+        return a >= 0 && b >= 0 && VoiceController.copy(MainActivity.this,
+            getText().subSequence(Math.min(a, b), Math.max(a, b)).toString());
+      }
+    };
+    text.setTextSize(size);
+    text.setTextColor(color);
+    text.setTextIsSelectable(true);
+    text.setPadding(0, dp(10), 0, dp(10));
+    body.addView(text);
+    return text;
   }
   private TextView label(LinearLayout b, String text, int size, int color) {
     TextView t = new TextView(this);

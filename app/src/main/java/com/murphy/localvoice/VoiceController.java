@@ -4,7 +4,12 @@ import android.content.*;
 import android.os.*;
 import com.murphy.localvoice.accessibility.VoiceAccessibilityService;
 import com.murphy.localvoice.core.DestinationGuard;
-import com.murphy.localvoice.core.HesitationCleanup;
+import com.murphy.localvoice.core.AppCategory;
+import com.murphy.localvoice.core.AppStyleApplier;
+import com.murphy.localvoice.core.AppStyleMode;
+import com.murphy.localvoice.core.CleanupLevel;
+import com.murphy.localvoice.core.PersonalDictionary;
+import com.murphy.localvoice.core.TextPostProcessor;
 import org.json.*;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -22,11 +27,64 @@ public final class VoiceController {
   private static volatile long ownerGeneration = -1;
   public static final Handler MAIN = new Handler(Looper.getMainLooper());
   private VoiceController() {}
+  private static SharedPreferences preferences(Context c) {
+    return c.getSharedPreferences("dictation", Context.MODE_PRIVATE);
+  }
+  public static AppStyleMode styleMode(Context c) {
+    try {
+      return AppStyleMode.valueOf(preferences(c).getString("styleMode", "AUTO"));
+    } catch (IllegalArgumentException invalid) {
+      return AppStyleMode.AUTO;
+    }
+  }
+  public static void setStyleMode(Context c, AppStyleMode mode) {
+    preferences(c).edit().putString("styleMode", mode.name()).apply();
+  }
+  public static boolean copy(Context c, String text) {
+    if (text.isEmpty()) return false;
+    ClipData clip = ClipData.newPlainText("Local Voice", text);
+    PersistableBundle extras = new PersistableBundle();
+    extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
+    clip.getDescription().setExtras(extras);
+    try {
+      c.getSystemService(ClipboardManager.class).setPrimaryClip(clip);
+      VoiceAccessibilityService.offerCopy(false);
+      return true;
+    } catch (RuntimeException unavailable) {
+      set("Ready", "Clipboard unavailable. The transcript is still saved.");
+      return false;
+    }
+  }
+  public static CleanupLevel cleanupLevel(Context c) {
+    SharedPreferences prefs = preferences(c);
+    return CleanupLevel.fromPreferences(prefs.getString("cleanupLevel", null),
+        prefs.getBoolean("cleanEnglishFillers", true));
+  }
+  public static void setCleanupLevel(Context c, CleanupLevel level) {
+    preferences(c).edit().putString("cleanupLevel", level.key)
+        .putBoolean("cleanEnglishFillers", level == CleanupLevel.LIGHT).apply();
+  }
   public static boolean cleanupEnabled(Context c) {
-    return c.getSharedPreferences("dictation", Context.MODE_PRIVATE).getBoolean("cleanEnglishFillers", true);
+    return cleanupLevel(c) == CleanupLevel.LIGHT;
   }
   public static void setCleanupEnabled(Context c, boolean enabled) {
-    c.getSharedPreferences("dictation", Context.MODE_PRIVATE).edit().putBoolean("cleanEnglishFillers", enabled).apply();
+    setCleanupLevel(c, enabled ? CleanupLevel.LIGHT : CleanupLevel.NONE);
+  }
+  public static boolean backtrackEnabled(Context c) {
+    return preferences(c).getBoolean("backtrackEnabled", true);
+  }
+  public static void setBacktrackEnabled(Context c, boolean enabled) {
+    preferences(c).edit().putBoolean("backtrackEnabled", enabled).apply();
+  }
+  public static PersonalDictionary dictionary(Context c) {
+    try {
+      return PersonalDictionary.fromJson(preferences(c).getString("personalDictionary", "[]"));
+    } catch (IllegalArgumentException invalid) {
+      return PersonalDictionary.EMPTY;
+    }
+  }
+  public static void setDictionary(Context c, PersonalDictionary dictionary) {
+    preferences(c).edit().putString("personalDictionary", dictionary.toJson()).apply();
   }
   public static String status() {
     return state;
@@ -36,6 +94,9 @@ public final class VoiceController {
   }
   public static boolean isRecording() {
     return microphoneActive;
+  }
+  public static boolean sessionActive() {
+    return sessionActive;
   }
   public static boolean busy() {
     return setupActive || sessionActive;
@@ -200,6 +261,10 @@ public final class VoiceController {
   /** Main-thread durable result boundary, separate from Service retirement. */
   static void publishResult(
       Context context, long generation, String result, boolean cancelled, boolean interrupted) {
+    publishResult(context, generation, result, cancelled, interrupted, false);
+  }
+  static void publishResult(Context context, long generation, String result, boolean cancelled,
+      boolean interrupted, boolean partial) {
     File wav = audio(context);
     if (interrupted || keepInterruptedAudio()) {
       set("Recovery available",
@@ -213,16 +278,26 @@ public final class VoiceController {
       return;
     }
     try {
-      String cleaned = HesitationCleanup.process(result, cleanupEnabled(context));
+      DestinationGuard.Snapshot target = guard.target();
+      // Untargeted app dictation and recovery keep layout for Copy. Explicit
+      // insertion always checks the actual editor again before commitText.
+      String cleaned = AppStyleApplier.process(result, new TextPostProcessor.Options(
+          cleanupLevel(context), backtrackEnabled(context), target == null || target.multiLine,
+          dictionary(context)), target == null ? AppCategory.OTHER : target.category, styleMode(context));
       saveResult(context, cleaned, result);
+      VoiceAccessibilityService.selectOriginal(false);
       if (!wav.delete())
         throw new IOException("AUDIO_REMOVE_FAILED");
-      boolean requested = VoiceAccessibilityService.deliver(generation, cleaned);
+      // Even an unchanged destination must require a fresh explicit bind for partial speech.
+      if (partial) guard.observe(null);
+      boolean requested = !partial && VoiceAccessibilityService.deliver(generation, cleaned);
+      VoiceAccessibilityService.offerCopy(!requested);
       set("Ready",
           requested
               ? "Insert requested. Nothing was sent."
-              : "Transcript ready. Return to your text field to Insert, or Copy from Local Voice.");
-    } catch (IOException e) {
+              : (partial ? "Microphone interrupted. Partial transcript ready." : "Transcript ready.")
+                  + " Return to your text field to Insert or Copy.");
+    } catch (IOException | IllegalArgumentException e) {
       set("Recovery available",
           "Result could not be finalized. Saved audio is available for Retry or Discard.");
     }
@@ -233,7 +308,8 @@ public final class VoiceController {
   private static void saveResult(Context c, String text, String raw) throws IOException {
     byte[] data;
     try {
-      if (text.getBytes(StandardCharsets.UTF_8).length > 256000 || raw.getBytes(StandardCharsets.UTF_8).length > 256000)
+      if (text.getBytes(StandardCharsets.UTF_8).length > TextPostProcessor.RESULT_LIMIT
+          || raw.getBytes(StandardCharsets.UTF_8).length > TextPostProcessor.RESULT_LIMIT)
         throw new IOException("RESULT_LIMIT");
       data = (RESULT_HEADER + new JSONObject().put("schemaVersion", 1).put("text", text).put("raw", raw)).getBytes(StandardCharsets.UTF_8);
     } catch (JSONException e) { throw new IOException("RESULT_FORMAT", e); }

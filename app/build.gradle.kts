@@ -6,7 +6,7 @@ android {
  useLibrary("android.test.base", false)
  namespace = "com.murphy.localvoice"
  compileSdk = 37
- defaultConfig { applicationId = "com.murphy.localvoice"; minSdk = 33; targetSdk = 37; versionCode = 2; versionName = "0.1.0-alpha2"; testInstrumentationRunner = "com.murphy.localvoice.LocalVoiceTestRunner"; ndk { abiFilters += selectedAbis } }
+ defaultConfig { applicationId = "com.murphy.localvoice"; minSdk = 33; targetSdk = 37; versionCode = 3; versionName = "0.1.0-alpha3"; testInstrumentationRunner = "com.murphy.localvoice.LocalVoiceTestRunner"; ndk { abiFilters += selectedAbis } }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  signingConfigs { create("personal") {
    val keys = System.getenv("LOCAL_VOICE_SIGNING_DIR")?.let { file(it) }

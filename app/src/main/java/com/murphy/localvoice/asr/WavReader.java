@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 /** Strict, bounded reader for the app's finalized PCM16 mono 16 kHz recording. */
-final class WavReader implements AutoCloseable {
+public final class WavReader implements AutoCloseable {
     static final int SAMPLE_RATE = 16000;
     static final int MAX_CHUNK_SAMPLES = SAMPLE_RATE * 20;
     static final long MAX_PCM_BYTES = SAMPLE_RATE * 2L * 600;
@@ -18,6 +18,14 @@ final class WavReader implements AutoCloseable {
     private long dataOffset;
     private long dataBytes;
     private long consumedSamples;
+
+    /** Only auto-decode a finalized, structurally valid half-second or more. */
+    public static boolean canSalvage(File path, String reason) throws IOException {
+        if (!"MIC_SILENCED".equals(reason) && !"MIC_ROUTE".equals(reason)) return false;
+        try (WavReader reader = new WavReader(path)) {
+            return reader.dataBytes >= SAMPLE_RATE; // 0.5 s × 16,000 samples/s × 2 bytes
+        }
+    }
 
     WavReader(File path) throws IOException {
         file = new RandomAccessFile(path, "r");
