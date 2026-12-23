@@ -14,24 +14,31 @@ import android.widget.*;
 import com.murphy.localvoice.*;
 import com.murphy.localvoice.core.*;
 
-/** Tracks only the active editor. Raw text is immediately hashed and never persisted. */
+/** Tracks only the active editor. Its text is never kept; one check looks for a space at the cursor. */
 public final class VoiceAccessibilityService extends AccessibilityService {
   private static volatile java.lang.ref.WeakReference<VoiceAccessibilityService> instance =
       new java.lang.ref.WeakReference<>(null);
   private final Handler handler = new Handler(Looper.getMainLooper());
-  private long session, field;
-  private boolean compositionKnown, composing;
-  private int imeStart = -1, imeEnd = -1;
-  private AccessibilityNodeInfo previousNode;
+  private long session;
+  private boolean spaceNeeded;
+  // Web pages report the page itself as focused, so remember the box inside it.
+  private AccessibilityNodeInfo touched;
   private WindowManager windows;
   private LinearLayout bubble;
   private TextView mic, insert, cancel, copy;
   private static boolean copyPending;
+  // The last dictation has not reached a field, so the bubble offers it.
+  private static boolean undelivered;
+  // Set by the Insert buttons in the app: the next text field gets the words.
+  private static long insertUntil;
+  private static String problem = "";
   private long copyUntil;
   private boolean rightEdge;
   private int sizePercent;
   public static void offerCopy(boolean offer) {
     copyPending = offer;
+    undelivered = offer;
+    insertUntil = 0;
     VoiceAccessibilityService service = instance.get();
     if (service != null) service.copyUntil = 0;
   }
@@ -42,10 +49,19 @@ public final class VoiceAccessibilityService extends AccessibilityService {
       service.gestures.onFinished(SystemClock.uptimeMillis());
     }
   }
-  // A choice made in the activity still needs a tap on the focused editor's bubble.
   private static boolean originalSelected;
   public static void selectOriginal(boolean original) {
     originalSelected = original;
+  }
+  /** Put the chosen text into the next text field the user opens, once, within a minute. */
+  public static void insertInNextField(boolean original) {
+    offerCopy(true);
+    originalSelected = original;
+    insertUntil = SystemClock.uptimeMillis() + 60_000;
+  }
+  /** Why the last insertion did not happen, in words for the status line. */
+  public static String problem() {
+    return problem;
   }
   private WindowManager.LayoutParams layout;
   private boolean shown;
@@ -74,29 +90,11 @@ public final class VoiceAccessibilityService extends AccessibilityService {
     public void onStartInput(EditorInfo info, boolean restart) {
       super.onStartInput(info, restart);
       session++;
-      compositionKnown = false;
-      composing = true;
-      imeStart = -1;
-      imeEnd = -1;
-      VoiceController.guard.observe(null);
       refresh();
     }
     @Override
     public void onFinishInput() {
       super.onFinishInput();
-      session++;
-      compositionKnown = false;
-      VoiceController.guard.observe(null);
-      refresh();
-    }
-    @Override
-    public void onUpdateSelection(int oldStart, int oldEnd, int newStart, int newEnd,
-        int candidatesStart, int candidatesEnd) {
-      super.onUpdateSelection(oldStart, oldEnd, newStart, newEnd, candidatesStart, candidatesEnd);
-      imeStart = newStart;
-      imeEnd = newEnd;
-      compositionKnown = true;
-      composing = candidatesStart != -1 || candidatesEnd != -1;
       refresh();
     }
   }
@@ -111,11 +109,13 @@ public final class VoiceAccessibilityService extends AccessibilityService {
   }
   @Override
   public void onAccessibilityEvent(AccessibilityEvent event) {
-    DestinationGuard.Snapshot target = VoiceController.guard.target();
-    if (event.getEventType() == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED && target != null
-        && target.packageName.contentEquals(
-            event.getPackageName() == null ? "" : event.getPackageName()))
-      VoiceController.guard.draftChanged();
+    int type = event.getEventType();
+    if (type == AccessibilityEvent.TYPE_VIEW_FOCUSED
+        || type == AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED
+        || type == AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) {
+      AccessibilityNodeInfo source = event.getSource();
+      if (source != null && source.isEditable()) touched = source;
+    }
     refresh();
   }
   @Override
@@ -126,7 +126,6 @@ public final class VoiceAccessibilityService extends AccessibilityService {
   @Override
   public void onDestroy() {
     handler.removeCallbacksAndMessages(null);
-    VoiceController.guard.observe(null);
     if (VoiceController.busy())
       VoiceController.interrupt(this);
     hide();
@@ -146,35 +145,24 @@ public final class VoiceAccessibilityService extends AccessibilityService {
     AccessibilityNodeInfo root = getRootInActiveWindow();
     AccessibilityNodeInfo node =
         root == null ? null : root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+    if (node != null && !node.isEditable() && touched != null
+        && touched.getWindowId() == node.getWindowId() && touched.refresh())
+      node = touched;
     if (node == null || !node.isEditable() || !node.isFocused() || !node.isVisibleToUser()
         || info == null || !method.getCurrentInputStarted() || node.getPackageName() == null
-        || !node.getPackageName().toString().equals(info.packageName)) {
-      previousNode = null;
+        || !node.getPackageName().toString().equals(info.packageName))
       return null;
-    }
-    if (previousNode == null || !previousNode.equals(node)) {
-      field++;
-      previousNode = node;
-    }
     boolean secret =
         node.isPassword() || protectedType(info.inputType) || protectedType(node.getInputType())
         || (info.imeOptions & EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING) != 0
         || AppStyleClassifier.classify(info.packageName) == AppCategory.SENSITIVE;
-    CharSequence text = secret ? null : node.getText();
-    int begin = node.getTextSelectionStart(), end = node.getTextSelectionEnd();
-    boolean observed = text != null && text.length() <= 65536 && begin >= 0 && end >= 0
-        && begin <= text.length() && end <= text.length();
-    // Empty fields have no composing characters to finalize or replace. Other unknown states
-    // require an explicit Insert.
-    boolean empty = text != null && text.length() == 0 && begin == 0 && end == 0;
-    boolean composingOrUnknown =
-        compositionKnown ? (composing || begin != imeStart || end != imeEnd) : !empty;
-    String fingerprint = observed ? DestinationGuard.fingerprint(text) : null;
+    spaceNeeded = !secret && !node.isShowingHintText() && TextPostProcessor.needsSpaceAt(
+        node.getText(), Math.min(node.getTextSelectionStart(), node.getTextSelectionEnd()));
     boolean multiLine = (info.inputType & InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT
         && (info.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0
         && (info.imeOptions & EditorInfo.IME_MASK_ACTION) != EditorInfo.IME_ACTION_SEND;
-    return new DestinationGuard.Snapshot(info.packageName, node.getWindowId(), "field-" + field,
-        session, fingerprint, begin, end, secret, composingOrUnknown, observed, multiLine);
+    return new DestinationGuard.Snapshot(info.packageName, node.getWindowId(),
+        "field-" + node.hashCode(), session, secret, multiLine);
   }
   private static boolean protectedType(int type) {
     int cls = type & InputType.TYPE_MASK_CLASS;
@@ -188,60 +176,65 @@ public final class VoiceAccessibilityService extends AccessibilityService {
   /** True means a single asynchronous insert request was issued, never confirmed success. */
   public static boolean deliver(long generation, String text) {
     VoiceAccessibilityService s = instance.get();
+    problem = "Accessibility is off.";
     try {
-      return s != null && s.requestInsert(generation, text, false);
+      return s != null && s.requestInsert(generation, text);
     } catch (RuntimeException disconnected) {
       // The editor or service can disappear while the final snapshot is taken.
+      problem = "The text field closed.";
       return false;
     }
   }
-  private boolean requestInsert(long generation, String text, boolean explicit) {
+  private boolean requestInsert(long generation, String text) {
     if (text == null || text.isEmpty())
       return false;
     DestinationGuard.Snapshot current = snapshot();
-    if (explicit)
-      current = explicitSnapshot(current);
     InputMethod method = getInputMethod();
     InputMethod.AccessibilityInputConnection connection =
         method == null ? null : method.getCurrentInputConnection();
-    if (connection == null)
+    if (current == null || connection == null) {
+      problem = "No text field was active.";
       return false;
-    DestinationGuard.CommitToken token = VoiceController.guard.claimCommit(generation, current);
-    if (token == null)
+    }
+    if (!VoiceController.guard.claimCommit(generation, current)) {
+      problem = current.protectedField ? "This field is protected."
+          : VoiceController.guard.target() == null ? "Dictation did not start in a text field."
+                                                   : "You moved to another text field.";
       return false;
+    }
+    String words = TextPostProcessor.forDestination(text, current.multiLine);
     try {
-      connection.commitText(TextPostProcessor.forDestination(text, token.target.multiLine), 1, null);
+      // Android finishes the keyboard's half-typed word first, so nothing is replaced.
+      connection.commitText(spaceNeeded ? TextPostProcessor.withLeadingSpace(words) : words, 1, null);
       return true;
     } catch (RuntimeException e) {
+      problem = "The text field closed.";
       return false;
     }
   }
-  private static DestinationGuard.Snapshot explicitSnapshot(DestinationGuard.Snapshot s) {
-    if (s == null)
-      return null;
-    return new DestinationGuard.Snapshot(s.packageName, s.windowId, s.viewId, s.sessionId,
-        s.textFingerprint, s.selectionStart, s.selectionEnd, s.protectedField, false, s.observable, s.multiLine);
-  }
-  /**
-   * User explicitly requests insertion here; Android finalizes the keyboard's current composition
-   * first.
-   */
+  /** The user asked for the text in whatever field is focused now. */
   public static boolean insertExplicit(String text) {
     VoiceAccessibilityService s = instance.get();
+    problem = "No text field was active.";
     if (s == null || text == null || text.isBlank() || VoiceController.busy())
       return false;
-    DestinationGuard.Snapshot target = explicitSnapshot(s.snapshot());
+    DestinationGuard.Snapshot target = s.snapshot();
     if (!DestinationGuard.eligible(target))
       return false;
-    long generation = VoiceController.arm(target);
-    return s.requestInsert(generation, text, true);
+    return deliver(VoiceController.arm(target), text);
+  }
+  private void insertSelected() {
+    boolean requested = insertExplicit(selectedText());
+    if (requested) selectOriginal(false);
+    offerCopy(!requested);
+    VoiceController.set("Ready", requested ? "Inserted. Nothing was sent."
+        : "Not inserted. " + problem + " Copy is available in Local Voice.");
   }
   private void refresh() {
     if (windows == null)
       return;
     boolean locked = getSystemService(KeyguardManager.class).isKeyguardLocked();
     DestinationGuard.Snapshot target = locked ? null : snapshot();
-    VoiceController.guard.observe(target);
     if (locked && VoiceController.busy())
       VoiceController.interrupt(this);
     boolean keyboard = false;
@@ -266,7 +259,8 @@ public final class VoiceAccessibilityService extends AccessibilityService {
     String action = originalSelected ? "Insert original" : "Insert";
     insert.setText(action);
     insert.setContentDescription(action + " here and finish the current keyboard word");
-    boolean available = !VoiceController.busy() && !selectedText().isEmpty();
+    if (SystemClock.uptimeMillis() < insertUntil && !VoiceController.busy()) insertSelected();
+    boolean available = undelivered && !VoiceController.busy() && !selectedText().isEmpty();
     insert.setVisibility(available ? View.VISIBLE : View.GONE);
     cancel.setVisibility(VoiceController.sessionActive() ? View.VISIBLE : View.GONE);
     long now = SystemClock.uptimeMillis();
@@ -324,14 +318,7 @@ public final class VoiceAccessibilityService extends AccessibilityService {
         if (shown && !dragging && r - l != oldR - oldL) positionAtEdge();
       });
       insert.setOnClickListener(v -> {
-        if (VoiceController.busy())
-          return;
-        boolean requested = insertExplicit(selectedText());
-        if (requested) selectOriginal(false);
-        offerCopy(!requested);
-        VoiceController.set("Ready",
-            requested ? "Insert requested. Nothing was sent."
-                      : "Editor not ready for insertion. Copy is available in Local Voice.");
+        if (!VoiceController.busy()) insertSelected();
       });
     }
     layout = new WindowManager.LayoutParams(WindowManager.LayoutParams.WRAP_CONTENT, dp(60),

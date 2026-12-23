@@ -36,4 +36,15 @@ public final class TextPostProcessor {
   public static String forDestination(String text, boolean allowNewlines) {
     return allowNewlines ? text : BREAK_RUN.matcher(text).replaceAll(" ");
   }
+
+  /** So a second dictation does not run into the first: “Done.Next”. */
+  public static boolean needsSpaceAt(CharSequence text, int cursor) {
+    if (text == null || cursor < 1 || cursor > text.length()) return false;
+    char before = text.charAt(cursor - 1);
+    return Character.isLetterOrDigit(before) || ".,!?;:)%”".indexOf(before) >= 0;
+  }
+  public static String withLeadingSpace(String text) {
+    return text.isEmpty() || Character.isWhitespace(text.charAt(0))
+        || ".,!?;:)%”".indexOf(text.charAt(0)) >= 0 ? text : " " + text;
+  }
 }

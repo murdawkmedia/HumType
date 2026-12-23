@@ -7,8 +7,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /** Standalone contract tests: run with java -ea; no Android or downloaded test framework. */
 public final class CoreContractTest {
-    private static final String HASH_A = "a".repeat(64);
-    private static final String HASH_B = "b".repeat(64);
     private static int passed;
     private static int failed;
 
@@ -191,161 +189,101 @@ public final class CoreContractTest {
                 check(Modifier.isFinal(field.getModifiers()), "final snapshot field");
             }
         });
-        run("text fingerprint hashes exact UTF16BE code units", () -> {
-            equal("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-                    DestinationGuard.fingerprint(""));
-            equal("e265e98c934ff1ff7d55359eed484c4581b3c372bac922350c645fb5fd937280",
-                    DestinationGuard.fingerprint("abc"));
-            equal("8eb8c4d342e7d213185e92119ad84ee74869990da9b37088ebb797ebd0fd45d5",
-                    DestinationGuard.fingerprint("\u00e9\ud83d\ude80"));
-            equal(DestinationGuard.fingerprint("\u00e9\ud83d\ude80"),
-                    DestinationGuard.fingerprint(new StringBuilder("\u00e9\ud83d\ude80")));
-            check(!DestinationGuard.fingerprint("a").equals(DestinationGuard.fingerprint("b")),
-                    "different text fingerprint");
-            same(null, DestinationGuard.fingerprint(null));
+        run("snapshot holds no editor text", () -> {
+            for (Field field : DestinationGuard.Snapshot.class.getFields())
+                check(!field.getName().toLowerCase().contains("text"), "no text field");
         });
-        run("lone high surrogate differs from literal question mark", () -> {
-            check(!DestinationGuard.fingerprint("\ud800").equals(DestinationGuard.fingerprint("?")),
-                    "high surrogate must not be replaced during hashing");
-        });
-        run("lone low surrogate differs from literal question mark", () -> {
-            check(!DestinationGuard.fingerprint("\udc00").equals(DestinationGuard.fingerprint("?")),
-                    "low surrogate must not be replaced during hashing");
-        });
-        run("lone high and low surrogates have distinct fingerprints", () -> {
-            check(!DestinationGuard.fingerprint("\ud800").equals(DestinationGuard.fingerprint("\udc00")),
-                    "distinct malformed code units must remain distinct");
-        });
-        run("malformed editor change permanently invalidates target", () -> {
-            DestinationGuard guard = new DestinationGuard();
-            DestinationGuard.Snapshot initial = make("example.editor", 1, "editor", 1,
-                    DestinationGuard.fingerprint("?"), 0, 0, false, false, true);
-            long generation = guard.bind(initial);
-            check(!guard.observe(make("example.editor", 1, "editor", 1,
-                    DestinationGuard.fingerprint("\ud800"), 0, 0, false, false, true)),
-                    "malformed editor change rejected");
-            same(null, guard.claimCommit(generation, initial));
-        });
-        run("snapshot never retains arbitrary text as fingerprint", () -> {
-            DestinationGuard.Snapshot unknown = make("example.editor", 1, "editor", 1,
-                    "generated fixture text", 0, 0, false, false, true);
-            same(null, unknown.textFingerprint);
-            check(!DestinationGuard.eligible(unknown), "raw text is not a digest");
-        });
-        run("eligibility requires fully observable safe editor", () -> {
+        run("eligibility needs a known, unprotected field", () -> {
             check(DestinationGuard.eligible(snapshot()), "eligible generated editor");
             check(!DestinationGuard.eligible(null), "missing editor");
-            check(!DestinationGuard.eligible(make("", 1, "editor", 1, HASH_A, 0, 0,
-                    false, false, true)), "unknown package");
-            check(!DestinationGuard.eligible(make("example.editor", -1, "editor", 1, HASH_A,
-                    0, 0, false, false, true)), "unknown window");
-            check(!DestinationGuard.eligible(make("example.editor", 1, null, 1, HASH_A, 0, 0,
-                    false, false, true)), "unknown editor identity");
-            check(!DestinationGuard.eligible(make("example.editor", 1, "editor", 0, HASH_A,
-                    0, 0, false, false, true)), "unknown session");
-            check(!DestinationGuard.eligible(make("example.editor", 1, "editor", 1, null,
-                    0, 0, false, false, true)), "unknown text");
-            check(!DestinationGuard.eligible(make("example.editor", 1, "editor", 1, HASH_A,
-                    -1, 0, false, false, true)), "unknown selection start");
-            check(!DestinationGuard.eligible(make("example.editor", 1, "editor", 1, HASH_A,
-                    0, -1, false, false, true)), "unknown selection end");
-            check(!DestinationGuard.eligible(make("example.editor", 1, "editor", 1, HASH_A,
-                    0, 0, true, false, true)), "protected field");
-            check(!DestinationGuard.eligible(make("example.editor", 1, "editor", 1, HASH_A,
-                    0, 0, false, true, true)), "active composition");
-            check(!DestinationGuard.eligible(make("example.editor", 1, "editor", 1, HASH_A,
-                    0, 0, false, false, false)), "unobservable editor");
+            check(!DestinationGuard.eligible(make("", 1, "editor", 1, false)), "unknown package");
+            check(!DestinationGuard.eligible(make("example.editor", -1, "editor", 1, false)), "unknown window");
+            check(!DestinationGuard.eligible(make("example.editor", 1, null, 1, false)), "unknown editor");
+            check(!DestinationGuard.eligible(make("example.editor", 1, "editor", 0, false)), "unknown session");
+            check(!DestinationGuard.eligible(make("example.editor", 1, "editor", 1, true)), "protected field");
         });
-        run("matching observable editor permits exactly one commit", () -> {
+        run("same field permits exactly one commit", () -> {
             DestinationGuard guard = new DestinationGuard();
             DestinationGuard.Snapshot initial = snapshot();
             long generation = guard.bind(initial);
-            check(guard.observe(snapshot()), "same target");
-            DestinationGuard.CommitToken token = guard.claimCommit(generation, snapshot());
-            check(token != null, "one claim");
-            same(initial, token.target);
-            check(token.generation == generation, "claim generation");
-            same(null, guard.claimCommit(generation, snapshot()));
+            same(initial, guard.target());
+            check(guard.claimCommit(generation, snapshot()), "one claim");
+            check(!guard.claimCommit(generation, snapshot()), "no second claim");
         });
-        for (String field : new String[] {"package", "window", "view", "session", "text",
-                "start", "end", "protected", "composing", "observable"}) {
-            run("change of " + field + " permanently invalidates initial binding", () -> {
+        for (String field : new String[] {"package", "window", "protected", "field"}) {
+            run("another " + field + " blocks insertion but keeps the result", () -> {
                 DestinationGuard guard = new DestinationGuard();
                 long generation = guard.bind(snapshot());
-                check(!guard.observe(changed(field, 2)), "changed target rejected");
-                check(!guard.observe(snapshot()), "return does not rearm");
-                same(null, guard.claimCommit(generation, snapshot()));
+                check(!guard.claimCommit(generation, changed(field, 2)), "changed target rejected");
                 check(guard.acceptsResult(generation), "result stays recoverable");
+                check(guard.claimCommit(generation, snapshot()), "original field still works");
             });
         }
-        run("unobserved current mismatch blocks commit permanently", () -> {
+        for (String field : new String[] {"view", "session"}) {
+            run("app rebuilding only the " + field + " still inserts", () -> {
+                DestinationGuard guard = new DestinationGuard();
+                long generation = guard.bind(snapshot());
+                check(guard.claimCommit(generation, changed(field, 2)), "same field");
+            });
+        }
+        run("missing field blocks insertion but keeps the result", () -> {
             DestinationGuard guard = new DestinationGuard();
             long generation = guard.bind(snapshot());
-            same(null, guard.claimCommit(generation, changed("text", 2)));
-            same(null, guard.claimCommit(generation, snapshot()));
+            check(!guard.claimCommit(generation, null), "no field");
+            check(guard.acceptsResult(generation), "result stays recoverable");
         });
-        run("unknown focus permanently invalidates binding", () -> {
+        run("partial speech needs an explicit Insert", () -> {
             DestinationGuard guard = new DestinationGuard();
             long generation = guard.bind(snapshot());
-            check(!guard.observe(null), "lost focus");
-            same(null, guard.claimCommit(generation, snapshot()));
-        });
-        run("draft edits block automatic insertion but retain result", () -> {
-            DestinationGuard guard = new DestinationGuard();
-            long generation = guard.bind(snapshot());
-            guard.draftChanged();
-            check(!guard.observe(snapshot()), "draft change latched");
-            same(null, guard.claimCommit(generation, snapshot()));
+            guard.requireExplicitInsert();
+            check(!guard.claimCommit(generation, snapshot()), "not automatic");
             check(guard.acceptsResult(generation), "retain original ASR result");
+            check(guard.claimCommit(guard.bind(snapshot()), snapshot()), "explicit insert works");
         });
         run("cancellation rejects late recognition and insertion", () -> {
             DestinationGuard guard = new DestinationGuard();
             long generation = guard.bind(snapshot());
             guard.cancel();
             check(!guard.acceptsResult(generation), "cancelled result rejected");
-            same(null, guard.claimCommit(generation, snapshot()));
+            check(!guard.claimCommit(generation, snapshot()), "no late insertion");
         });
         run("new explicit binding is required after target changes", () -> {
             DestinationGuard guard = new DestinationGuard();
             long prior = guard.bind(snapshot());
-            DestinationGuard.Snapshot replacement = changed("session", 2);
-            guard.observe(replacement);
-            same(null, guard.claimCommit(prior, replacement));
+            DestinationGuard.Snapshot replacement = changed("field", 2);
+            check(!guard.claimCommit(prior, replacement), "other field");
             long next = guard.bind(replacement);
             check(next != prior, "fresh generation");
             check(!guard.acceptsResult(prior), "stale result rejected");
             check(guard.acceptsResult(next), "current result accepted");
-            check(guard.claimCommit(next, replacement) != null, "explicit binding permits insertion");
+            check(guard.claimCommit(next, replacement), "explicit binding permits insertion");
         });
         run("stale callbacks cannot invalidate newer binding", () -> {
             DestinationGuard guard = new DestinationGuard();
             long stale = guard.bind(snapshot());
             long fresh = guard.bind(snapshot());
-            same(null, guard.claimCommit(stale, changed("text", 2)));
-            check(guard.claimCommit(fresh, snapshot()) != null, "new binding unaffected");
+            check(!guard.claimCommit(stale, snapshot()), "stale claim");
+            check(guard.claimCommit(fresh, snapshot()), "new binding unaffected");
         });
         run("unknown initial target never acquires later editor automatically", () -> {
             DestinationGuard guard = new DestinationGuard();
             long generation = guard.bind(null);
-            check(!guard.observe(snapshot()), "no target acquisition");
             same(null, guard.target());
-            same(null, guard.claimCommit(generation, snapshot()));
+            check(!guard.claimCommit(generation, snapshot()), "no target acquisition");
             check(guard.acceptsResult(generation), "unknown target result retained");
         });
         run("unbound guard refuses results and insertion", () -> {
             DestinationGuard guard = new DestinationGuard();
             check(!guard.acceptsResult(0), "no active result");
-            check(!guard.observe(snapshot()), "no active target");
-            same(null, guard.claimCommit(0, snapshot()));
+            check(!guard.claimCommit(0, snapshot()), "no active target");
         });
         run("uncertain void commit is never retried", () -> {
             DestinationGuard guard = new DestinationGuard();
             long generation = guard.bind(snapshot());
             AtomicInteger calls = new AtomicInteger();
-            DestinationGuard.CommitToken token = guard.claimCommit(generation, snapshot());
-            check(token != null, "first claim");
+            check(guard.claimCommit(generation, snapshot()), "first claim");
             calls.incrementAndGet(); // Platform could have committed before throwing or disconnecting.
-            if (guard.claimCommit(generation, snapshot()) != null) calls.incrementAndGet();
+            if (guard.claimCommit(generation, snapshot())) calls.incrementAndGet();
             check(calls.get() == 1, "no retry after uncertain outcome");
         });
         run("concurrent callbacks receive only one commit claim", () -> {
@@ -356,7 +294,7 @@ public final class CoreContractTest {
             Runnable claim = () -> {
                 try {
                     start.await();
-                    if (guard.claimCommit(generation, snapshot()) != null) claims.incrementAndGet();
+                    if (guard.claimCommit(generation, snapshot())) claims.incrementAndGet();
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
                     throw new AssertionError(interrupted);
@@ -384,25 +322,21 @@ public final class CoreContractTest {
     }
 
     private static DestinationGuard.Snapshot snapshot() {
-        return make("example.editor", 1, "editor", 1, HASH_A, 0, 0, false, false, true);
+        return make("example.editor", 1, "editor", 1, false);
     }
 
-    private static DestinationGuard.Snapshot changed(String field, int value) {
-        return make(field.equals("package") ? "example.other" : "example.editor",
-                field.equals("window") ? value : 1,
-                field.equals("view") ? "other-editor" : "editor",
-                field.equals("session") ? value : 1,
-                field.equals("text") ? HASH_B : HASH_A,
-                field.equals("start") ? value : 0,
-                field.equals("end") ? value : 0,
-                field.equals("protected"), field.equals("composing"), !field.equals("observable"));
+    /** "field" is a move to another field: both the view and the keyboard connection change. */
+    private static DestinationGuard.Snapshot changed(String what, int value) {
+        boolean field = what.equals("field");
+        return make(what.equals("package") ? "example.other" : "example.editor",
+                what.equals("window") ? value : 1,
+                field || what.equals("view") ? "other-editor" : "editor",
+                field || what.equals("session") ? value : 1, what.equals("protected"));
     }
 
     private static DestinationGuard.Snapshot make(String pkg, int window, String view,
-            long session, String fingerprint, int start, int end,
-            boolean protectedField, boolean composing, boolean observable) {
-        return new DestinationGuard.Snapshot(pkg, window, view, session, fingerprint,
-                start, end, protectedField, composing, observable);
+            long session, boolean protectedField) {
+        return new DestinationGuard.Snapshot(pkg, window, view, session, protectedField, false);
     }
 
     private static void run(String name, Runnable test) {

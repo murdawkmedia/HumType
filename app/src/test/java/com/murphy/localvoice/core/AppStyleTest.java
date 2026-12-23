@@ -29,7 +29,7 @@ public final class AppStyleTest {
     packages(OTHER, null, "", "example.com.termux", "com.whatsapp.fake");
     DestinationGuard guard = new DestinationGuard();
     guard.bind(snapshot("com.Slack"));
-    guard.observe(snapshot("com.google.android.gm"));
+    guard.claimCommit(0, snapshot("com.google.android.gm"));
     check(WORK_MESSAGE, guard.target().category);
     check(false, DestinationGuard.eligible(snapshot("com.x8bit.bitwarden")));
     style("Hello.", PERSONAL_MESSAGE, AUTO, "Hello");
@@ -52,7 +52,7 @@ public final class AppStyleTest {
   }
 
   private static DestinationGuard.Snapshot snapshot(String pkg) {
-    return new DestinationGuard.Snapshot(pkg, 1, "editor", 1, "a".repeat(64), 0, 0, false, false, true);
+    return new DestinationGuard.Snapshot(pkg, 1, "editor", 1, false, false);
   }
   private static void packages(AppCategory expected, String... names) {
     for (String name : names) check(expected, AppStyleClassifier.classify(name));

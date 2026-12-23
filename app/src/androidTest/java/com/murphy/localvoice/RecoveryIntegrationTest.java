@@ -50,13 +50,13 @@ public final class RecoveryIntegrationTest extends InstrumentationTestCase {
   public void testPartialKeepsBoundStyleAndOffersManualDelivery() {
     getInstrumentation().runOnMainSync(() -> {
       DestinationGuard.Snapshot target = new DestinationGuard.Snapshot(
-          "com.Slack", 1, "field", 1, "a".repeat(64), 0, 0, false, false, true);
+          "com.Slack", 1, "field", 1, false, false);
       AppStyleMode previous = VoiceController.styleMode(app);
       try {
         VoiceController.setStyleMode(app, AppStyleMode.AUTO);
         long g = VoiceController.arm(target);
         publish(g, "All set.", true);
-        assertNull(VoiceController.guard.claimCommit(g, target));
+        assertFalse(VoiceController.guard.claimCommit(g, target));
       } finally {
         VoiceController.setStyleMode(app, previous);
       }

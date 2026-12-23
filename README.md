@@ -43,10 +43,13 @@ Prior plain-text results remain readable.
   opened and at most every 15 minutes while you dictate. It only downloads, keeps the last good
   copy offline, and your entries on the phone win. The link and password stay in
   the app's private storage.
-- Choose **Insert original** or **Insert into the current field**, return to the
-  editor and tap the matching floating action. Choosing a version never inserts
-  into an unattended field. When automatic insertion is unavailable, **Copy**
-  appears beside Insert for five seconds. The app marks copied text as sensitive.
+- Words go in at the cursor by themselves, in the field where you started. Typing or
+  moving the cursor while you speak is fine, and a half-typed word is kept. A space is
+  added when the cursor sits right after a word or sentence.
+- If you moved to another field or app, the button offers **Insert** (wherever you are
+  now) and, for five seconds, **Copy**. The app marks copied text as sensitive.
+- **Insert into a text field** and **Insert original** in the app put the text into the
+  next text field you tap, once, within a minute.
 - Pick a floating button size and opacity. Drag the mic to snap it to either
   edge. Tap **×** to cancel recording or transcription. A second tap within
   500 ms of starting cancels. After Stop or Cancel, wait 500 ms to start again.
@@ -74,15 +77,14 @@ Blossom download is named `.bin`, rename it `.apk` before opening.
 2. Explicitly download the separate verified offline model (about 640 MiB). No
    other app's model or settings are accessed. The model downloads only during setup.
 3. Focus a normal text field and show your keyboard. Use the floating mic and wait
-   for Listening. Keep the field unchanged until recognition finishes.
-4. If focus, cursor or draft changes, automatic insertion is skipped. Use explicit
-   Insert or Copy. Protected/password fields are refused. Nothing is sent.
+   for Listening. Stay in the field until the words appear.
+4. Protected and password fields are refused. Nothing is sent.
 
 After provisioning, dictation works without internet. The only later connection is the
 optional shared dictionary link. The microphone closes before
 recognition. There is no account, cloud fallback, telemetry, meeting recording,
 audio-focus request, playback-volume change or Bluetooth-profile change.
-Accessibility examines eligible editor state locally to bind safe insertion.
+Accessibility checks locally which field is focused and whether a space is needed.
 
 ## Build from source
 

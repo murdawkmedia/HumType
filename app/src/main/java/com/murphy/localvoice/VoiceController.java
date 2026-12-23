@@ -300,7 +300,7 @@ public final class VoiceController {
       if (!wav.delete())
         throw new IOException("AUDIO_REMOVE_FAILED");
       // Even an unchanged destination must require a fresh explicit bind for partial speech.
-      if (partial) guard.observe(null);
+      if (partial) guard.requireExplicitInsert();
       if (cleaned.text().isEmpty()) {
         VoiceAccessibilityService.offerCopy(false);
         set("Ready", "You took back that dictation, so nothing was inserted. "
@@ -312,9 +312,10 @@ public final class VoiceController {
       VoiceAccessibilityService.offerCopy(!requested);
       set("Ready",
           (requested
-              ? "Insert requested. Nothing was sent."
-              : (partial ? "Microphone interrupted. Partial transcript ready." : "Transcript ready.")
-                  + " Return to your text field to Insert or Copy.")
+              ? "Inserted. Nothing was sent."
+              : (partial ? "Microphone interrupted. Partial transcript ready."
+                         : "Transcript ready. " + VoiceAccessibilityService.problem())
+                  + " Tap a text field, then Insert or Copy.")
               + (cleaned.cleaned() ? "" : " Cleanup could not run, so this is your original wording."));
     } catch (IOException e) {
       set("Recovery available",

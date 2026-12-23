@@ -96,16 +96,24 @@ public final class TextPostProcessorTest {
     check("Meet Wednesday",
         process("Meet Tuesday ACTUALLY, Wednesday", CleanupLevel.NONE, true, true, d),
         "independent correction");
-    String fingerprint = DestinationGuard.fingerprint("");
     DestinationGuard.Snapshot multiline = new DestinationGuard.Snapshot(
-        "editor", 1, "message", 2, fingerprint, 0, 0, false, false, true, true);
+        "editor", 1, "message", 2, false, true);
     DestinationGuard.Snapshot single = new DestinationGuard.Snapshot(
-        "editor", 1, "message", 2, fingerprint, 0, 0, false, false, true, false);
+        "editor", 1, "message", 2, false, false);
     DestinationGuard guard = new DestinationGuard();
     long generation = guard.bind(multiline);
     check(true, guard.target().multiLine, "bound multiline");
-    check(false, guard.observe(single), "changed IME flags");
-    check(true, guard.claimCommit(generation, multiline) == null, "latched IME change");
+    check(true, guard.claimCommit(generation, single), "changed IME flags still insert");
+    for (String text : new String[] {"Done.", "word", "5", "(ok)"})
+      check(true, TextPostProcessor.needsSpaceAt(text, text.length()), "space after " + text);
+    for (String text : new String[] {"", "a ", "a\n", "(", "“", "https://", "me@"})
+      check(false, TextPostProcessor.needsSpaceAt(text, text.length()), "no space after " + text);
+    check(false, TextPostProcessor.needsSpaceAt("word", 0), "start");
+    check(false, TextPostProcessor.needsSpaceAt("word", -1), "unknown cursor");
+    check(false, TextPostProcessor.needsSpaceAt(null, 3), "hidden text");
+    check(" Next", TextPostProcessor.withLeadingSpace("Next"), "adds one space");
+    check(" and", TextPostProcessor.withLeadingSpace(" and"), "never doubles it");
+    check(", and", TextPostProcessor.withLeadingSpace(", and"), "not before punctuation");
     check("Done. um, ten dollars",
         process("Done period alias", CleanupLevel.LIGHT, true, true,
             new PersonalDictionary(Map.of("alias", "um, ten dollars"))),

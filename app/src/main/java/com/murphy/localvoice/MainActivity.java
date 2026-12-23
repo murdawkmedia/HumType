@@ -150,7 +150,7 @@ public final class MainActivity extends Activity {
       rawResult.setVisibility(enabled ? View.VISIBLE : View.GONE);
       if (enabled) rawResult.setText(VoiceController.rawResult(this));
     });
-    insert = button(body, "Insert into the current field", () -> chooseInsert(false));
+    insert = button(body, "Insert into a text field", () -> chooseInsert(false));
     insertOriginal = button(body, "Insert original", () -> chooseInsert(true));
     button(body, "Copy transcript", () -> {
       String text = VoiceController.lastResult(this);
@@ -231,11 +231,11 @@ public final class MainActivity extends Activity {
     if (VoiceController.busy()) return;
     String text = original ? VoiceController.rawResult(this) : VoiceController.lastResult(this);
     if (text.isBlank()) return;
-    VoiceAccessibilityService.selectOriginal(original);
-    String action = original ? "Insert original" : "Insert";
-    String message = "Return to the text field and tap “" + action + "” on the floating button.";
+    VoiceAccessibilityService.insertInNextField(original);
+    String message = "Tap your text field. The words go in by themselves.";
     VoiceController.set("Ready", message);
     Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+    moveTaskToBack(true);
   }
 
   private void showDictionary() {
