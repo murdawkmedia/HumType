@@ -1,4 +1,4 @@
-Local Voice Android — personal offline dictation
+LocalVoice — offline dictation for Android
 
 Parakeet TDT 0.6B v3, NVIDIA: Creative Commons Attribution 4.0.
 https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3

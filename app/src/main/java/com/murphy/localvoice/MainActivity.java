@@ -74,9 +74,9 @@ public final class MainActivity extends Activity {
         ()
             -> new AlertDialog.Builder(this)
                 .setTitle("Allow editor access")
-                .setMessage("Local Voice checks the focused text field so it can insert at the "
+                .setMessage("LocalVoice checks the focused text field so it can insert at the "
                     + "cursor. It does not send messages or upload speech. Android asks "
-                    + "you to enable Local Voice under Accessibility. For a personal APK, "
+                    + "you to enable LocalVoice under Accessibility. For a personal APK, "
                     + "App info may first require ‘Allow restricted settings’.")
                 .setPositiveButton("Open settings",
                     (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
@@ -317,7 +317,7 @@ public final class MainActivity extends Activity {
     if (!importing) fields.addView(written);
     AlertDialog dialog = new AlertDialog.Builder(this)
         .setTitle(importing ? "Import replacements" : "Add replacement")
-        .setMessage(importing ? "Merge pairs like [{\"spoken\":\"local voice\",\"written\":\"Local Voice\"}] "
+        .setMessage(importing ? "Merge pairs like [{\"spoken\":\"local voice\",\"written\":\"LocalVoice\"}] "
             + "or the Linux dictionary file. Matching entries will be updated." : "Matching phrases ignore case.")
         .setView(fields)
         .setPositiveButton(importing ? "Import" : "Save", null)
@@ -345,7 +345,7 @@ public final class MainActivity extends Activity {
       return;
     provisioning = true;
     VoiceController.set(
-        "Downloading model", "Keep Local Voice open during the one-time model download.");
+        "Downloading model", "Keep LocalVoice open during the one-time model download.");
     SETUP.execute(() -> {
       try {
         new ModelRepository(this).download(

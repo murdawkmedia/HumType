@@ -12,7 +12,14 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
-      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0'
+      - run: sdkmanager 'platforms;android-37.0' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+      - name: Fetch the shared text rules
+        run: |
+          git clone -q https://github.com/murdawkmedia/local-voice-text ../local-voice-text
+          git -C ../local-voice-text checkout -q 0837bf52de6a140d079a1d92d3ce14008d3e2845
+          rustup toolchain install 1.90.0 --profile minimal -t aarch64-linux-android -t x86_64-linux-android
+          rustup default 1.90.0
       - run: python3 tools/fetch-runtime.py
       - run: ./tools/test-core.sh
+      - run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358" ./tools/build-text.sh
       - run: ./gradlew --no-daemon --max-workers=1 :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug

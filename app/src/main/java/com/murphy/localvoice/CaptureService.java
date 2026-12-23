@@ -107,7 +107,7 @@ public final class CaptureService extends Service {
     } catch (RuntimeException e) {
       VoiceController.guard.cancel();
       VoiceController.set("Start from app",
-          "Microphone start was denied. Open Local Voice, check permissions and tap Start "
+          "Microphone start was denied. Open LocalVoice, check permissions and tap Start "
               + "dictation.");
       try {
         startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
@@ -202,8 +202,8 @@ public final class CaptureService extends Service {
       }
       String kind = e.getMessage();
       String detail = "MODEL_NOT_READY".equals(kind)
-          ? "Download and verify the offline model in Local Voice first."
-          : "No text inserted. Saved audio is available in Local Voice for Retry or Discard.";
+          ? "Download and verify the offline model in LocalVoice first."
+          : "No text inserted. Saved audio is available in LocalVoice for Retry or Discard.";
       terminal(wav.exists() ? "Recovery available" : "Setup needed", detail);
     } finally {
       closeMic();
@@ -355,7 +355,7 @@ public final class CaptureService extends Service {
         new Intent(this, CaptureService.class).setAction("CANCEL"), PendingIntent.FLAG_IMMUTABLE);
     return new Notification.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_mic)
-        .setContentTitle("Local Voice")
+        .setContentTitle("LocalVoice")
         .setContentText(text)
         .setContentIntent(open)
         .setOngoing(true)

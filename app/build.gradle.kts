@@ -1,12 +1,12 @@
 plugins { id("com.android.application") }
 val selectedAbis = providers.gradleProperty("localVoiceAbi").orElse("arm64-v8a,x86_64").get().split(",")
-require(selectedAbis.isNotEmpty() && selectedAbis.all { it in listOf("arm64-v8a", "x86_64") }) { "Unsupported Local Voice ABI" }
+require(selectedAbis.isNotEmpty() && selectedAbis.all { it in listOf("arm64-v8a", "x86_64") }) { "Unsupported LocalVoice ABI" }
 android {
  useLibrary("android.test.runner", false)
  useLibrary("android.test.base", false)
  namespace = "com.murphy.localvoice"
  compileSdk = 37
- defaultConfig { applicationId = "com.murphy.localvoice"; minSdk = 33; targetSdk = 37; versionCode = 7; versionName = "0.1.0-alpha7"; testInstrumentationRunner = "com.murphy.localvoice.LocalVoiceTestRunner"; ndk { abiFilters += selectedAbis } }
+ defaultConfig { applicationId = "com.murphy.localvoice"; minSdk = 33; targetSdk = 37; versionCode = 8; versionName = "0.1.0-alpha8"; testInstrumentationRunner = "com.murphy.localvoice.LocalVoiceTestRunner"; ndk { abiFilters += selectedAbis } }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  signingConfigs { create("personal") {
    val keys = System.getenv("LOCAL_VOICE_SIGNING_DIR")?.let { file(it) }

@@ -1,17 +1,33 @@
-# Local Voice Android
+# LocalVoice
 
-Offline floating-button dictation that keeps your existing keyboard. Tap the mic
-to start/stop, or hold it while speaking. Wait for **Listening** before speaking.
-Parakeet v3 transcribes on the device after Stop; text is inserted at the cursor
-without pressing Send or Enter.
+Free, open source dictation for Android that never sends your voice anywhere.
+A small mic button floats beside the keyboard in your other apps. Tap it, talk, tap again,
+and the words go in at the cursor. It never presses Send.
+
+**[Download the latest APK](https://github.com/murdawkmedia/LocalVoice/releases)** · Android 13+, 64-bit ARM ·
+[Install steps](#install-and-use)
+
+- **Offline.** Speech is recognized on the phone with NVIDIA's Parakeet v3. After the
+  one-time model download (about 640 MiB) it works in airplane mode.
+- **No account, ads, tracking or subscription.** Your keyboard stays as it is.
+- **Cleans up as it goes.** Drops "um", handles "scratch that", formats amounts, dates
+  and lists, and spells your names right through a personal dictionary.
+
+This is an alpha. It is tested mostly on an emulator, so some phones and apps may
+misbehave. Please [open an issue](https://github.com/murdawkmedia/LocalVoice/issues) with the app's name and the status shown at
+the top of LocalVoice.
+
+## How it behaves
+
+Tap the mic to start and stop, or hold it while speaking. Wait for **Listening**.
 
 The original recognition and processed transcript are saved together before
 successful audio is removed. If the microphone is silenced or its route changes,
-Local Voice tries to transcribe at least half a second of valid audio for manual
+LocalVoice tries to transcribe at least half a second of valid audio for manual
 Insert or Copy. Short or failed recordings stay private for Retry or Discard.
 Prior plain-text results remain readable.
 
-## Dictation settings in this source tree
+## Settings
 
 - **Auto** uses Casual in recognized chat apps and Formal elsewhere. Casual drops
   the final period of a single sentence. Formal keeps it. **Raw** and recognized
@@ -35,7 +51,7 @@ Prior plain-text results remain readable.
   Disable the setting to keep both attempts.
 - **Personal dictionary** lets you add a replacement or tap an entry to remove
   it. Import merges a pasted Linux dictionary file, a flat map such as
-  `{"local voice":"Local Voice"}` or an array of `spoken`/`written` or `from`/`to` pairs.
+  `{"local voice":"LocalVoice"}` or an array of `spoken`/`written` or `from`/`to` pairs.
   Matching ignores case and prefers the longest whole phrase. Entries stay local.
 - **Shared dictionary** (off by default) uses the same dictionary file as your computer.
   Host the file at a private HTTPS address, paste the link and enter its password if it
@@ -60,18 +76,15 @@ Prior plain-text results remain readable.
   double vibration and notification warn that one minute remains. At ten
   minutes recording stops and transcription starts automatically.
 
-Android 13+ is required. Initial verification uses an Android 17 emulator with
-16 KiB pages; physical device performance and editor compatibility need testing.
-This is an alpha, not a claim of full Wispr Flow parity. Meetings are not included.
+Meetings are not included.
 
 ## Install and use
 
-Use the [signed Nostr releases](https://gitworkshop.dev/npub17j3f7cuhcvjqnf7d80x6rt9hmkkhdguwg4l2th0h4qnhqketr63s6xakwv/relay.ngit.dev/local-voice-android-releases/releases) or the
-[GitHub mirror releases](https://github.com/murdawkmedia/local-voice-android/releases).
-Verify the published SHA256 and signing certificate before installing. If the
-Blossom download is named `.bin`, rename it `.apk` before opening.
+Download the APK from [GitHub releases](https://github.com/murdawkmedia/LocalVoice/releases) on your phone and open it.
+Android asks you to allow installs from your browser. Each release lists its SHA-256
+and signing certificate if you want to check them.
 
-1. Open Local Voice and use the numbered setup controls for microphone/notification
+1. Open LocalVoice and use the numbered setup controls for microphone/notification
    permission, the floating button and accessibility. Android may require **Allow
    restricted settings** in App info for a sideloaded app.
 2. Explicitly download the separate verified offline model (about 640 MiB). No
@@ -98,7 +111,7 @@ ANDROID_NDK_HOME=... ./tools/build-text.sh
 ./gradlew --no-daemon --max-workers=1 :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
 ```
 
-The text rules need the `local-voice-text` repository beside this one, Rust 1.88 or
+The text rules need [local-voice-text](https://github.com/murdawkmedia/local-voice-text) cloned beside this one, Rust 1.88 or
 later with the `aarch64-linux-android` and `x86_64-linux-android` targets, and
 NDK 28.2. `test-core.sh` runs them on your computer through the same bridge. After
 changing Rust dependencies run `tools/rust-licenses.py`.
@@ -120,8 +133,8 @@ The fixture/test APK does not ship in the release.
 
 ## Source and license
 
-[Nostr hosts the primary source](https://gitworkshop.dev/npub17j3f7cuhcvjqnf7d80x6rt9hmkkhdguwg4l2th0h4qnhqketr63s6xakwv/relay.ngit.dev/local-voice-android) and signed releases. GitHub mirrors source at
-[murdawkmedia/local-voice-android](https://github.com/murdawkmedia/local-voice-android).
+[Nostr hosts the primary source](https://gitworkshop.dev/npub17j3f7cuhcvjqnf7d80x6rt9hmkkhdguwg4l2th0h4qnhqketr63s6xakwv/relay.ngit.dev/local-voice-android) through ngit. GitHub mirrors it at
+[murdawkmedia/LocalVoice](https://github.com/murdawkmedia/LocalVoice), formerly `local-voice-android`, and hosts the APKs.
 The [Linux application](https://github.com/murdawkmedia/local-voice) is separate.
 MIT applies to application source; dependency notices are in
 `app/src/main/assets/licenses`. Sherpa-ONNX/ONNX Runtime/Kotlin retain their terms;

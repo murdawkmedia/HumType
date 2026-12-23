@@ -228,7 +228,7 @@ public final class VoiceAccessibilityService extends AccessibilityService {
     if (requested) selectOriginal(false);
     offerCopy(!requested);
     VoiceController.set("Ready", requested ? "Inserted. Nothing was sent."
-        : "Not inserted. " + problem + " Copy is available in Local Voice.");
+        : "Not inserted. " + problem + " Copy is available in LocalVoice.");
   }
   private void refresh() {
     if (windows == null)

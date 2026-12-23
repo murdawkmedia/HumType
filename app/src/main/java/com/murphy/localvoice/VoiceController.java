@@ -42,7 +42,7 @@ public final class VoiceController {
   }
   public static boolean copy(Context c, String text) {
     if (text.isEmpty()) return false;
-    ClipData clip = ClipData.newPlainText("Local Voice", text);
+    ClipData clip = ClipData.newPlainText("LocalVoice", text);
     PersistableBundle extras = new PersistableBundle();
     extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
     clip.getDescription().setExtras(extras);
@@ -151,7 +151,7 @@ public final class VoiceController {
     } catch (RuntimeException e) {
       retireSession();
       set("Start from app",
-          "Android requires a visible start. Open Local Voice and tap Start dictation.");
+          "Android requires a visible start. Open LocalVoice and tap Start dictation.");
       guard.cancel();
       try {
         context.startActivity(
@@ -202,7 +202,7 @@ public final class VoiceController {
               .putExtra("generation", armedGeneration));
     } catch (RuntimeException e) {
       retireSession();
-      set("Retry failed", "Open Local Voice and try again.");
+      set("Retry failed", "Open LocalVoice and try again.");
     }
   }
   public static synchronized void discard(Context c) {
@@ -304,7 +304,7 @@ public final class VoiceController {
       if (cleaned.text().isEmpty()) {
         VoiceAccessibilityService.offerCopy(false);
         set("Ready", "You took back that dictation, so nothing was inserted. "
-            + "Insert original in Local Voice still has it.");
+            + "Insert original in LocalVoice still has it.");
         return;
       }
       boolean requested =
