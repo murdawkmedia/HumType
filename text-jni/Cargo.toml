@@ -1,0 +1,22 @@
+[package]
+name = "local-voice-text-jni"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+publish = false
+
+[lib]
+name = "local_voice_text"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+jni = { version = "0.21", default-features = false }
+rules = { package = "local-voice-text", path = "../../local-voice-text" }
+
+# Keep unwinding: a rule that fails must return the original text, not end the app.
+[profile.release]
+lto = true
+panic = "unwind"
+strip = true

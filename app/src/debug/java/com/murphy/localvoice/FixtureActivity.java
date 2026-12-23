@@ -10,6 +10,8 @@ public final class FixtureActivity extends Activity {
   @Override
   public void onCreate(Bundle state) {
     super.onCreate(state);
+    // Some emulators crash when Android reads the screen for a task thumbnail.
+    setRecentsScreenshotEnabled(false);
     LinearLayout root = new LinearLayout(this);
     root.setOrientation(LinearLayout.VERTICAL);
     editor = new EditText(this);

@@ -25,6 +25,7 @@ public final class MainActivity extends Activity {
   private RadioGroup cleanup;
   private Spinner style;
   private CheckBox backtrack;
+  private CheckBox punctuation;
   private Button insertOriginal, dictionary;
   private Button start, download, retry, discard, insert;
   private final Handler handler = new Handler(Looper.getMainLooper());
@@ -119,14 +120,21 @@ public final class MainActivity extends Activity {
       choice.setOnClickListener(v -> VoiceController.setCleanupLevel(this, level));
     }
     body.addView(cleanup);
-    label(body, "Light removes hesitations and formats amounts, dates, email and lists. "
-        + "Spoken punctuation, line breaks and dictionary entries work at both levels.", 14, 0xffa4b9af);
+    label(body, "Light removes hesitations and formats amounts, dates and lists. "
+        + "Email addresses, “new line” and dictionary entries work at both levels.", 14, 0xffa4b9af);
     backtrack = new CheckBox(this);
     backtrack.setText("Undo spoken corrections");
     backtrack.setChecked(VoiceController.backtrackEnabled(this));
     backtrack.setOnCheckedChangeListener((button, enabled) -> VoiceController.setBacktrackEnabled(this, enabled));
     body.addView(backtrack);
     label(body, "Say “meet Tuesday, actually, Wednesday” to keep “meet Wednesday”.", 14, 0xffa4b9af);
+    punctuation = new CheckBox(this);
+    punctuation.setText("Spoken punctuation");
+    punctuation.setChecked(VoiceController.punctuationEnabled(this));
+    punctuation.setOnCheckedChangeListener((button, enabled) -> VoiceController.setPunctuationEnabled(this, enabled));
+    body.addView(punctuation);
+    label(body, "Turns words like “comma” and “period” into marks. The model already adds "
+        + "punctuation, so leave this off to say “trial period”.", 14, 0xffa4b9af);
     dictionary = button(body, "Personal dictionary", this::showDictionary);
     label(body, "Last transcript", 21, Color.WHITE);
     result = transcript(body, 17, 0xffd9e5df);
@@ -205,6 +213,7 @@ public final class MainActivity extends Activity {
       cleanup.getChildAt(i).setEnabled(!VoiceController.busy());
     style.setEnabled(!VoiceController.busy());
     backtrack.setEnabled(!VoiceController.busy());
+    punctuation.setEnabled(!VoiceController.busy());
     dictionary.setEnabled(!VoiceController.busy());
     if (rawResult.getVisibility() == View.VISIBLE) rawResult.setText(VoiceController.rawResult(this));
     boolean recovery = VoiceController.audio(this).exists();

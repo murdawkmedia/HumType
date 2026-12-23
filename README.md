@@ -17,15 +17,22 @@ Prior plain-text results remain readable.
   the final period of a single sentence. Formal keeps it. **Raw** and recognized
   code apps use only dictionary replacements. App matching uses the package name
   at the start of dictation.
+- The cleanup rules are the same Rust library the Linux setup uses. If they cannot
+  run, you get the original wording and the status says so.
 - **Off** keeps hesitations and spoken numbers. **Light** removes clear English
-  hesitations and formats dates, amounts, email addresses and short lists.
+  hesitations and formats dates, amounts and short lists.
   Say “one pack two walk three drive” for bullets or “number one pack number
   two walk number three drive” for numbered steps.
-- Both levels recognize spoken punctuation and paragraph breaks. “Remove the
-  comma” stays literal. Single-line fields and editors with a Send action get
+- Both levels format spoken email addresses, “new line” and “new paragraph”.
+- **Spoken punctuation** is off by default because the model already punctuates
+  and “the trial period ends” should keep its word. Turn it on to say “comma” or
+  “period”. “Remove the comma” stays literal either way.
+- Single-line fields and editors with a Send action get
   spaces in place of line breaks, including when inserting an original.
 - **Undo spoken corrections** works independently. “Meet Tuesday, actually,
-  Wednesday” becomes “Meet Wednesday”. Disable it to keep both attempts.
+  Wednesday” becomes “Meet Wednesday”. “Scratch that” removes the sentence before
+  it. Taking back everything inserts nothing; **Insert original** still has it.
+  Disable the setting to keep both attempts.
 - **Personal dictionary** lets you add a replacement or tap an entry to remove
   it. Import merges a pasted Linux replacements map such as
   `{"local voice":"Local Voice"}` or an array of `spoken`/`written` or `from`/`to` pairs.
@@ -77,11 +84,17 @@ Gradle wrapper. Java source targets 17. Fetch the pinned native runtime explicit
 
 ```bash
 python3 tools/fetch-runtime.py
+ANDROID_NDK_HOME=... ./tools/build-text.sh
 ./tools/test-core.sh
 ./gradlew --no-daemon --max-workers=1 :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
 ```
 
-The script verifies the official Sherpa-ONNX 1.13.8 AAR's exact size/SHA256 before
+The text rules need the `local-voice-text` repository beside this one, Rust 1.88 or
+later with the `aarch64-linux-android` and `x86_64-linux-android` targets, and
+NDK 28.2. `test-core.sh` runs them on your computer through the same bridge. After
+changing Rust dependencies run `tools/rust-licenses.py`.
+
+The fetch script verifies the official Sherpa-ONNX 1.13.8 AAR's exact size/SHA256 before
 activation. It does not download speech weights. Runtime/model licenses and hashes
 are in [model documentation](docs/MODEL.md).
 

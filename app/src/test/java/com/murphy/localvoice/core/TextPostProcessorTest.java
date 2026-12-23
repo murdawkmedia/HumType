@@ -14,10 +14,19 @@ public final class TextPostProcessorTest {
   }
   private static String process(
       String text, CleanupLevel level, boolean undo, boolean lines, PersonalDictionary dictionary) {
-    return TextPostProcessor.process(
-        text, new TextPostProcessor.Options(level, undo, lines, dictionary));
+    TextPostProcessor.Result result = TextPostProcessor.process(
+        text, new TextPostProcessor.Options(level, undo, true, lines, dictionary));
+    check(true, result.cleaned(), "rules ran: " + text);
+    return result.text();
+  }
+  private static String apply(String text, PersonalDictionary dictionary) {
+    TextPostProcessor.Result result = TextPostProcessor.dictionaryOnly(
+        text, new TextPostProcessor.Options(CleanupLevel.LIGHT, true, true, true, dictionary));
+    return result.cleaned() ? result.text() : null;
   }
   public static void main(String[] args) throws Exception {
+    // Otherwise the fallback to the original text could hide a missing library.
+    check(true, NativeText.LOADED, "library loaded");
     String json = Files.readString(Path.of("app/src/test/resources/personalization-corpus.json"));
     List<Map<String, String>> corpus = new StringPairsJson(json).array();
     if (corpus.isEmpty())
@@ -37,7 +46,7 @@ public final class TextPostProcessorTest {
         CleanupLevel.LIGHT, CleanupLevel.fromPreferences("light", false), "light overrides legacy");
     PersonalDictionary d = PersonalDictionary.fromJson(
         "[{\"from\":\"hello\",\"to\":\"Hi\\n\\nthere\"},{\"spoken\":\"bye\",\"written\":\"$1 \\\\ \\\"\\u00e9\\\"\"}]");
-    check("$1 \\ \"é\"", d.apply("bye"), "literal escapes");
+    check("$1 \\ \"é\"", apply("bye", d), "literal escapes");
     check(d.entries(), PersonalDictionary.fromJson(d.toJson()).entries(), "round trip");
     for (String bad : List.of("[{}]", "[{\"from\":\"x\",\"to\":42}]", "{}[]", "[", "{\"\":\"bad\"}",
              "{\"a\":\"b\",}")) {
@@ -100,11 +109,40 @@ public final class TextPostProcessorTest {
         process("A ten bucks period new line one pack two walk three rest", CleanupLevel.LIGHT,
             true, true, d),
         "multiple formats");
-    try {
-      new PersonalDictionary(Map.of("a", "x".repeat(10000))).apply("a ".repeat(30));
-      throw new AssertionError("unbounded expansion");
-    } catch (IllegalArgumentException expected) {
-      checks++;
+    TextPostProcessor.Options automatic =
+        new TextPostProcessor.Options(
+            CleanupLevel.LIGHT, true, false, false, PersonalDictionary.EMPTY);
+    check("The trial period ends Friday. Bye.",
+        TextPostProcessor.process("The trial period ends Friday. New line. Bye.", automatic).text(),
+        "punctuation words are speech by default");
+    check("Let's meet Wednesday.",
+        TextPostProcessor.process("Let's meet Tuesday. Scratch that. Let's meet Wednesday.", automatic)
+            .text(), "correction as a sentence");
+    check(new TextPostProcessor.Result("", true),
+        TextPostProcessor.process("Book the red car, um, scratch that.", automatic), "withdrawn");
+    String huge = "a ".repeat(30) + "\nb";
+    check(new TextPostProcessor.Result(huge.replace('\n', ' '), false),
+        TextPostProcessor.process(huge, new TextPostProcessor.Options(CleanupLevel.LIGHT, true, false,
+            false, new PersonalDictionary(Map.of("a", "x".repeat(10000))))), "unbounded expansion");
+    String[][] hesitations = {
+      {"Um, please send uh the file.", "Please send the file."},
+      {"Hello, um, world.", "Hello, world."},
+      {"Ah, that makes sense.", "Ah, that makes sense."},
+      {"UM and UH acronyms", "UM and UH acronyms"},
+      {"I guess, like, you know, this works.", "I guess, like, you know, this works."},
+      {"\"um, uh\" is quoted.", "\"um, uh\" is quoted."},
+      {"`um` and ```uh``` are code.", "`um` and ```uh``` are code."},
+      {"https://um.example/uh um@example.org", "https://um.example/uh um@example.org"},
+      {"um.txt and uh.example", "um.txt and uh.example"},
+      {"um-like /um and éum umé", "um-like /um and éum umé"},
+      {"First. Um, second.\n\nUh, third.", "First. Second.\n\nThird."},
+      {"Hello, uh.", "Hello."},
+      {"No fillers.\n\nSame formatting.", "No fillers.\n\nSame formatting."},
+      {"Party 🎉, um, 你好.", "Party 🎉, 你好."}
+    };
+    for (String[] pair : hesitations) {
+      check(pair[1], process(pair[0], CleanupLevel.LIGHT, true, true, PersonalDictionary.EMPTY), pair[0]);
+      check(pair[0], process(pair[0], CleanupLevel.NONE, true, true, PersonalDictionary.EMPTY), "off: " + pair[0]);
     }
     if (failed != 0)
       throw new AssertionError(failed + " failed of " + checks);

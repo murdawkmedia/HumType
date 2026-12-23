@@ -7,3 +7,5 @@ local.properties
 *.onnx
 .cache/
 artifacts/
+text-jni/target/
+app/src/main/jniLibs/

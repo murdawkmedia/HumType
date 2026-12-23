@@ -76,6 +76,12 @@ public final class VoiceController {
   public static void setBacktrackEnabled(Context c, boolean enabled) {
     preferences(c).edit().putBoolean("backtrackEnabled", enabled).apply();
   }
+  public static boolean punctuationEnabled(Context c) {
+    return preferences(c).getBoolean("spokenPunctuation", false);
+  }
+  public static void setPunctuationEnabled(Context c, boolean enabled) {
+    preferences(c).edit().putBoolean("spokenPunctuation", enabled).apply();
+  }
   public static PersonalDictionary dictionary(Context c) {
     try {
       return PersonalDictionary.fromJson(preferences(c).getString("personalDictionary", "[]"));
@@ -259,12 +265,18 @@ public final class VoiceController {
     }
   }
   /** Main-thread durable result boundary, separate from Service retirement. */
-  static void publishResult(
-      Context context, long generation, String result, boolean cancelled, boolean interrupted) {
-    publishResult(context, generation, result, cancelled, interrupted, false);
+  /** Safe off the main thread, where a long dictation would stall the app. */
+  static TextPostProcessor.Result clean(Context context, String raw) {
+    DestinationGuard.Snapshot target = guard.target();
+    // Untargeted app dictation and recovery keep layout for Copy. Explicit
+    // insertion always checks the actual editor again before commitText.
+    return AppStyleApplier.process(raw, new TextPostProcessor.Options(
+        cleanupLevel(context), backtrackEnabled(context), punctuationEnabled(context),
+        target == null || target.multiLine, dictionary(context)),
+        target == null ? AppCategory.OTHER : target.category, styleMode(context));
   }
-  static void publishResult(Context context, long generation, String result, boolean cancelled,
-      boolean interrupted, boolean partial) {
+  static void publishResult(Context context, long generation, String result,
+      TextPostProcessor.Result cleaned, boolean cancelled, boolean interrupted, boolean partial) {
     File wav = audio(context);
     if (interrupted || keepInterruptedAudio()) {
       set("Recovery available",
@@ -278,26 +290,28 @@ public final class VoiceController {
       return;
     }
     try {
-      DestinationGuard.Snapshot target = guard.target();
-      // Untargeted app dictation and recovery keep layout for Copy. Explicit
-      // insertion always checks the actual editor again before commitText.
-      String cleaned = AppStyleApplier.process(result, new TextPostProcessor.Options(
-          cleanupLevel(context), backtrackEnabled(context), target == null || target.multiLine,
-          dictionary(context)), target == null ? AppCategory.OTHER : target.category, styleMode(context));
-      saveResult(context, cleaned, result);
+      saveResult(context, cleaned.text(), result);
       VoiceAccessibilityService.selectOriginal(false);
       if (!wav.delete())
         throw new IOException("AUDIO_REMOVE_FAILED");
       // Even an unchanged destination must require a fresh explicit bind for partial speech.
       if (partial) guard.observe(null);
-      boolean requested = !partial && VoiceAccessibilityService.deliver(generation, cleaned);
+      if (cleaned.text().isEmpty()) {
+        VoiceAccessibilityService.offerCopy(false);
+        set("Ready", "You took back that dictation, so nothing was inserted. "
+            + "Insert original in Local Voice still has it.");
+        return;
+      }
+      boolean requested =
+          !partial && VoiceAccessibilityService.deliver(generation, cleaned.text());
       VoiceAccessibilityService.offerCopy(!requested);
       set("Ready",
-          requested
+          (requested
               ? "Insert requested. Nothing was sent."
               : (partial ? "Microphone interrupted. Partial transcript ready." : "Transcript ready.")
-                  + " Return to your text field to Insert or Copy.");
-    } catch (IOException | IllegalArgumentException e) {
+                  + " Return to your text field to Insert or Copy.")
+              + (cleaned.cleaned() ? "" : " Cleanup could not run, so this is your original wording."));
+    } catch (IOException e) {
       set("Recovery available",
           "Result could not be finalized. Saved audio is available for Retry or Discard.");
     }

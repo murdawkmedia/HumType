@@ -7,7 +7,7 @@ import static com.murphy.localvoice.core.AppStyleMode.*;
 public final class AppStyleTest {
   private static int checks;
   private static final TextPostProcessor.Options OPTIONS = new TextPostProcessor.Options(
-      CleanupLevel.LIGHT, true, false,
+      CleanupLevel.LIGHT, true, true, false,
       new PersonalDictionary(Map.of("voice app", "Local Voice", "suffix", "Company.")));
 
   public static void main(String[] args) {
@@ -56,7 +56,7 @@ public final class AppStyleTest {
     for (String name : names) check(expected, AppStyleClassifier.classify(name));
   }
   private static void style(String raw, AppCategory category, AppStyleMode mode, String expected) {
-    check(expected, AppStyleApplier.process(raw, OPTIONS, category, mode));
+    check(expected, AppStyleApplier.process(raw, OPTIONS, category, mode).text());
   }
   private static void check(Object expected, Object actual) {
     if (!expected.equals(actual)) throw new AssertionError(expected + " != " + actual);

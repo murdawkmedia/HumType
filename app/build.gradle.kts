@@ -6,7 +6,7 @@ android {
  useLibrary("android.test.base", false)
  namespace = "com.murphy.localvoice"
  compileSdk = 37
- defaultConfig { applicationId = "com.murphy.localvoice"; minSdk = 33; targetSdk = 37; versionCode = 3; versionName = "0.1.0-alpha3"; testInstrumentationRunner = "com.murphy.localvoice.LocalVoiceTestRunner"; ndk { abiFilters += selectedAbis } }
+ defaultConfig { applicationId = "com.murphy.localvoice"; minSdk = 33; targetSdk = 37; versionCode = 4; versionName = "0.1.0-alpha4"; testInstrumentationRunner = "com.murphy.localvoice.LocalVoiceTestRunner"; ndk { abiFilters += selectedAbis } }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  signingConfigs { create("personal") {
    val keys = System.getenv("LOCAL_VOICE_SIGNING_DIR")?.let { file(it) }
@@ -17,6 +17,10 @@ android {
    }
  } }
  buildTypes { getByName("release") { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("personal").takeIf { it.storeFile != null } } }
+ sourceSets { getByName("androidTest") { assets.srcDir("src/test/resources") } }
  packaging { jniLibs { useLegacyPackaging = false } }
 }
 dependencies { implementation("org.jetbrains.kotlin:kotlin-stdlib:2.2.10"); implementation(files("libs/sherpa-onnx-1.13.8.aar")); testImplementation("junit:junit:4.13.2") }
+
+val textLibraries = selectedAbis.map { file("src/main/jniLibs/$it/liblocal_voice_text.so") }
+tasks.named("preBuild") { doFirst { require(textLibraries.all { it.isFile }) { "Run tools/build-text.sh first" } } }

@@ -5,19 +5,26 @@ import java.util.regex.Pattern;
 /** Apply the preset of the original editor, even if focus changed during recognition. */
 public final class AppStyleApplier {
   private AppStyleApplier() {}
-  private static final Pattern ABBREVIATION = TextPostProcessor.regex(
-      "\\b(?:dr|mr|mrs|ms|prof|sr|jr|st|etc|e\\.g|i\\.e|(?:[a-z]\\.)+[a-z])\\.\\z");
+  private static final Pattern ABBREVIATION = Pattern.compile(
+      "\\b(?:dr|mr|mrs|ms|prof|sr|jr|st|etc|e\\.g|i\\.e|(?:[a-z]\\.)+[a-z])\\.\\z",
+      Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
   private static final Pattern EARLIER_END = Pattern.compile("[.?!…][\"'”’)]*(?=\\s)|\\R");
 
-  public static String process(String raw, TextPostProcessor.Options options,
+  public static TextPostProcessor.Result process(String raw, TextPostProcessor.Options options,
       AppCategory category, AppStyleMode mode) {
     if (category == AppCategory.SENSITIVE)
-      return TextPostProcessor.forDestination(raw, options.allowNewlines());
+      return new TextPostProcessor.Result(
+          TextPostProcessor.forDestination(raw, options.allowNewlines()), true);
     if (category == AppCategory.CODE || mode == AppStyleMode.RAW)
-      return TextPostProcessor.forDestination(
-          options.dictionary().apply(raw), options.allowNewlines());
+      return TextPostProcessor.dictionaryOnly(raw, options);
 
-    String text = TextPostProcessor.process(raw, options);
+    TextPostProcessor.Result result = TextPostProcessor.process(raw, options);
+    return result.cleaned()
+        ? new TextPostProcessor.Result(style(result.text(), options, category, mode), true) : result;
+  }
+
+  private static String style(String text, TextPostProcessor.Options options, AppCategory category,
+      AppStyleMode mode) {
     boolean casual = mode == AppStyleMode.CASUAL || (mode == AppStyleMode.AUTO
         && (category == AppCategory.PERSONAL_MESSAGE || category == AppCategory.WORK_MESSAGE));
     if (!casual || text.length() < 2 || !text.endsWith(".")) return text;

@@ -11,6 +11,7 @@ Sherpa-ONNX 1.13.8, k2-fsa contributors, Apache License 2.0.
 Commit 11afbd009a7f8c08f4bcf2fc1b265d0df4670fbf. Full license accompanies this notice.
 ONNX Runtime, Microsoft Corporation, MIT license (included).
 Kotlin standard library 2.2.10, JetBrains and contributors, Apache 2.0 (included).
+Local Voice Text, MIT license, and the Rust packages it uses (Rust-LICENSES.txt).
 Gradle wrapper is retained under its upstream Apache 2.0 license.
 
 This independent app uses public Android APIs and the public interaction description of Wispr Flow. No Wispr binary, service protocol, cloud account or Pebble code/model is included.

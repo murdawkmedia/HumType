@@ -59,12 +59,34 @@ public final class EditorIntegrationTest extends InstrumentationTestCase {
     DestinationGuard.Snapshot initial = eligibleInitial();
     assertTrue(initial.multiLine);
     String text = TextPostProcessor.process("Meet Tuesday, actually, Wednesday new paragraph pay five bucks",
-        new TextPostProcessor.Options(CleanupLevel.LIGHT, true, initial.multiLine, PersonalDictionary.EMPTY));
+        new TextPostProcessor.Options(
+            CleanupLevel.LIGHT, true, false, initial.multiLine, PersonalDictionary.EMPTY)).text();
     assertEquals("Meet Wednesday\n\npay $5", text);
     getInstrumentation().runOnMainSync(() -> assertTrue(VoiceAccessibilityService.insertExplicit(text)));
     Thread.sleep(500);
     assertEquals("before Meet Wednesday\n\npay $5after", fixture.editor.getText().toString());
     assertEquals(0, fixture.sends);
+  }
+
+  /** The same cases as on Linux, through the bridge that ships. */
+  public void testSharedTextRulesOnAndroid() throws Exception {
+    String json;
+    try (java.io.InputStream in = getInstrumentation().getContext().getAssets().open("personalization-corpus.json")) {
+      json = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+    org.json.JSONArray corpus = new org.json.JSONArray(json);
+    assertEquals(700, corpus.length());
+    long start = android.os.SystemClock.elapsedRealtime();
+    for (int i = 0; i < corpus.length(); i++) {
+      org.json.JSONObject item = corpus.getJSONObject(i);
+      TextPostProcessor.Result result = TextPostProcessor.process(item.getString("input"),
+          new TextPostProcessor.Options(CleanupLevel.LIGHT, !"off".equals(item.optString("backtrack")),
+              true, true, PersonalDictionary.fromJson(item.optString("dictionary", "[]"))));
+      assertTrue("Shared library must run", result.cleaned());
+      assertEquals(item.getString("expected"), result.text());
+      if (i == 0) android.util.Log.i("LocalVoiceFixture", "firstRuleMs=" + (android.os.SystemClock.elapsedRealtime() - start));
+    }
+    android.util.Log.i("LocalVoiceFixture", "corpusMs=" + (android.os.SystemClock.elapsedRealtime() - start));
   }
 
   public void testExplicitOriginalCannotSubmitSendEditor() throws Exception {

@@ -8,6 +8,7 @@ import android.media.*;
 import android.os.*;
 import com.murphy.localvoice.accessibility.VoiceAccessibilityService;
 import com.murphy.localvoice.asr.*;
+import com.murphy.localvoice.core.TextPostProcessor;
 import com.murphy.localvoice.recording.WavCapture;
 import java.io.*;
 import java.util.concurrent.*;
@@ -119,6 +120,7 @@ public final class CaptureService extends Service {
   private void runSession(boolean retry) {
     File wav = VoiceController.audio(this);
     String completedText = null;
+    TextPostProcessor.Result completedClean = null;
     boolean partial = false;
     warm = null;
     try {
@@ -184,6 +186,7 @@ public final class CaptureService extends Service {
       }
       if (text == null || text.isBlank())
         throw new IOException("EMPTY_RESULT");
+      completedClean = VoiceController.clean(this, text);
       completedText = text;
     } catch (Exception | LinkageError e) {
       if (cancel) {
@@ -206,11 +209,12 @@ public final class CaptureService extends Service {
       closeMic();
       if (warm != null && !warm.isDone()) warm.cancel(true);
       String result = completedText;
+      TextPostProcessor.Result cleaned = completedClean;
       boolean salvaged = partial;
       long completedGeneration = generation;
       String next = pendingState, detail = pendingMessage;
       if (result != null)
-        VoiceController.MAIN.post(() -> publishResult(result, salvaged));
+        VoiceController.MAIN.post(() -> publishResult(result, cleaned, salvaged));
       else
         VoiceController.MAIN.post(() -> {
           if (generation != completedGeneration)
@@ -238,9 +242,11 @@ public final class CaptureService extends Service {
     if (t != null)
       t.interrupt();
   }
-  private void publishResult(String result, boolean partial) {
+  private void publishResult(
+      String result, TextPostProcessor.Result cleaned, boolean partial) {
     finish();
-    VoiceController.publishResult(this, generation, result, cancel, interrupted, partial);
+    VoiceController.publishResult(
+        this, generation, result, cleaned, cancel, interrupted, partial);
   }
   private static void loadModel(ModelRepository models) throws IOException {
     if (cachedModel == null) {
