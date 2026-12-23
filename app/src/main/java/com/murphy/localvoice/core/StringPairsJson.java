@@ -2,7 +2,7 @@ package com.murphy.localvoice.core;
 
 import java.util.*;
 
-/** Strict JSON subset for a flat string map or an array of string maps. No SDK dependency. */
+/** Strict JSON subset for dictionaries and arrays of string maps. No SDK dependency. */
 final class StringPairsJson {
   private final String input;
   private int pos;
@@ -24,10 +24,46 @@ final class StringPairsJson {
     return result;
   }
 
-  Map<String, String> map() {
-    Map<String, String> result = object();
+  /** Either the Linux file, with its two named maps, or one flat map of replacements. */
+  void dictionary(Map<String, String> replacements, Map<String, String> snippets) {
+    boolean file = false, flat = false;
+    Set<String> seen = new HashSet<>();
+    require('{');
+    if (!take('}')) {
+      do {
+        String key = string();
+        require(':');
+        if (!seen.add(key))
+          throw invalid();
+        space();
+        if (pos < input.length() && input.charAt(pos) == '"') {
+          flat = true;
+          replacements.put(key, string());
+        } else {
+          file = true;
+          switch (key) {
+            case "replacements" -> replacements.putAll(object());
+            case "snippets" -> snippets.putAll(object());
+            case "words" -> strings(); // Spelling hints. No rule uses them.
+            case "version" -> require('1');
+            default -> throw invalid();
+          }
+        }
+      } while (take(','));
+      require('}');
+    }
     finish();
-    return result;
+    if (file && flat)
+      throw invalid();
+  }
+  private void strings() {
+    require('[');
+    if (take(']'))
+      return;
+    do {
+      string();
+    } while (take(','));
+    require(']');
   }
 
   private Map<String, String> object() {
@@ -107,6 +143,11 @@ final class StringPairsJson {
     throw invalid();
   }
 
+  static String write(Map<String, String> map) {
+    StringJoiner object = new StringJoiner(",", "{", "}");
+    map.forEach((key, value) -> object.add(quote(key) + ":" + quote(value)));
+    return object.toString();
+  }
   static String quote(String s) {
     StringBuilder result = new StringBuilder("\"");
     for (int i = 0; i < s.length(); i++) {

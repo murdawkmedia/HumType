@@ -34,9 +34,15 @@ Prior plain-text results remain readable.
   it. Taking back everything inserts nothing; **Insert original** still has it.
   Disable the setting to keep both attempts.
 - **Personal dictionary** lets you add a replacement or tap an entry to remove
-  it. Import merges a pasted Linux replacements map such as
+  it. Import merges a pasted Linux dictionary file, a flat map such as
   `{"local voice":"Local Voice"}` or an array of `spoken`/`written` or `from`/`to` pairs.
   Matching ignores case and prefers the longest whole phrase. Entries stay local.
+- **Shared dictionary** (off by default) uses the same dictionary file as your computer.
+  Host the file at a private HTTPS address, paste the link and enter its password if it
+  has one (HTTP Basic). The app checks it when
+  opened and at most every 15 minutes while you dictate. It only downloads, keeps the last good
+  copy offline, and your entries on the phone win. The link and password stay in
+  the app's private storage.
 - Choose **Insert original** or **Insert into the current field**, return to the
   editor and tap the matching floating action. Choosing a version never inserts
   into an unattended field. When automatic insertion is unavailable, **Copy**
@@ -66,13 +72,14 @@ Blossom download is named `.bin`, rename it `.apk` before opening.
    permission, the floating button and accessibility. Android may require **Allow
    restricted settings** in App info for a sideloaded app.
 2. Explicitly download the separate verified offline model (about 640 MiB). No
-   other app's model or settings are accessed. Downloads occur only during setup.
+   other app's model or settings are accessed. The model downloads only during setup.
 3. Focus a normal text field and show your keyboard. Use the floating mic and wait
    for Listening. Keep the field unchanged until recognition finishes.
 4. If focus, cursor or draft changes, automatic insertion is skipped. Use explicit
    Insert or Copy. Protected/password fields are refused. Nothing is sent.
 
-After provisioning, dictation works without internet. The microphone closes before
+After provisioning, dictation works without internet. The only later connection is the
+optional shared dictionary link. The microphone closes before
 recognition. There is no account, cloud fallback, telemetry, meeting recording,
 audio-focus request, playback-volume change or Bluetooth-profile change.
 Accessibility examines eligible editor state locally to bind safe insertion.

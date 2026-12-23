@@ -38,6 +38,29 @@ public final class EditorIntegrationTest extends InstrumentationTestCase {
     getInstrumentation().runOnMainSync(() -> fixture.finish());
     super.tearDown();
   }
+  public void testSharedDictionaryKeepsLastGoodCopy() throws Exception {
+    android.content.Context c = getInstrumentation().getTargetContext();
+    String link = "https://dictionary.invalid/a.json";
+    PersonalDictionary before = VoiceController.dictionary(c);
+    try {
+      SharedDictionary.setLink(c, link, "secret");
+      SharedDictionary.finish(c, link,
+          "{\"version\":1,\"replacements\":{\"ack me\":\"Acme\",\"bo\":\"Beau\"},\"snippets\":{},\"words\":[]}", null);
+      VoiceController.setDictionary(c, new PersonalDictionary(java.util.Map.of("Bo", "Bo")));
+      assertEquals("Bo met Acme.", VoiceController.clean(c, "Bo met ack me.").text());
+      SharedDictionary.finish(c, link, null, "HTTP 500");
+      assertEquals("Acme", SharedDictionary.load(c).entries().get("ack me"));
+      assertTrue(SharedDictionary.status(c).contains("HTTP 500"));
+      SharedDictionary.finish(c, "https://old.invalid/", "{\"x\":\"y\"}", null);
+      assertEquals("Acme", SharedDictionary.load(c).entries().get("ack me"));
+      SharedDictionary.setLink(c, "", "");
+      SharedDictionary.finish(c, link, "{\"x\":\"y\"}", null);
+      assertTrue(SharedDictionary.load(c).entries().isEmpty());
+    } finally {
+      SharedDictionary.setLink(c, "", "");
+      VoiceController.setDictionary(c, before);
+    }
+  }
   public void testInsertsAtCursorWithoutSend() throws Exception {
     assertTrue("Accessibility must be enabled in isolated emulator",
         VoiceAccessibilityService.connected());

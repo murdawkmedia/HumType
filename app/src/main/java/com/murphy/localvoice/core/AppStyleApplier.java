@@ -38,6 +38,7 @@ public final class AppStyleApplier {
     if (last.contains("@") || last.contains("://")) return text;
     for (String value : options.dictionary().entries().values())
       if (value.endsWith(".") && text.endsWith(value)) return text;
+    if (options.dictionary().snippets().containsValue(text)) return text;
     return text.substring(0, text.length() - 1);
   }
 }

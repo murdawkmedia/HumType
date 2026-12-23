@@ -24,6 +24,32 @@ public final class TextPostProcessorTest {
         text, new TextPostProcessor.Options(CleanupLevel.LIGHT, true, true, true, dictionary));
     return result.cleaned() ? result.text() : null;
   }
+  private static void sharedDictionary() throws Exception {
+    String file = "{\n  \"version\": 1,\n  \"replacements\": {\"ack me\": \"Acme\", \"bo\": \"Beau\"},"
+        + " \"snippets\": {\"sign off\": \"Thanks,\\nSam\"}, \"words\": [\"Zoë\", \"n8n\"]}\n";
+    PersonalDictionary shared = PersonalDictionary.fromJson(file);
+    check(Map.of("ack me", "Acme", "bo", "Beau"), shared.entries(), "file replacements");
+    check("Call Acme.", apply("Call ack me.", shared), "shared replacement");
+    check("Thanks,\nSam", process("Sign off.", CleanupLevel.LIGHT, true, true, shared), "shared snippet");
+    check(shared.snippets(), PersonalDictionary.fromJson(shared.toJson()).snippets(), "snippet round trip");
+    PersonalDictionary both = new PersonalDictionary(Map.of("Bo", "Bo", "Sign Off", "Bye")).over(shared);
+    check(Map.of("Bo", "Bo", "Sign Off", "Bye", "ack me", "Acme"), both.entries(), "phone entry wins");
+    check(Map.of(), both.snippets(), "phone entry hides a shared snippet");
+    check(file, DictionaryDownload.check(file.getBytes("UTF-8")), "download accepted");
+    for (byte[] bad : List.of("<html>".getBytes(), new byte[0], new byte[] {'{', (byte) 0xff},
+             "{\"replacements\":[]}".getBytes(), "{\"version\":2}".getBytes(),
+             "{\"a\":\"b\",\"snippets\":{}}".getBytes(), (file + " ".repeat(256 * 1024)).getBytes("UTF-8"))) {
+      try {
+        DictionaryDownload.check(bad);
+        throw new AssertionError("bad download accepted");
+      } catch (java.io.IOException expected) {
+        checks++;
+      }
+    }
+    for (String bad : List.of("", "http://a.example/x", "https:///x", "https://u:p@a.example/x", "a b", "file:///x"))
+      check(false, DictionaryDownload.isValid(bad), "link " + bad);
+    check(true, DictionaryDownload.isValid("https://a.example:10000/x/dictionary.json"), "link");
+  }
   public static void main(String[] args) throws Exception {
     // Otherwise the fallback to the original text could hide a missing library.
     check(true, NativeText.LOADED, "library loaded");
@@ -57,6 +83,7 @@ public final class TextPostProcessorTest {
         checks++;
       }
     }
+    sharedDictionary();
     check("Hi there ok next",
         process("hello new line ok new paragraph next", CleanupLevel.NONE, false, false, d),
         "safe dictionary");

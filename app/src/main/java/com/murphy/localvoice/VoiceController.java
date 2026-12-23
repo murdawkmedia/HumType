@@ -89,6 +89,10 @@ public final class VoiceController {
       return PersonalDictionary.EMPTY;
     }
   }
+  /** Entries made on this phone win over shared ones. Reads a file, so not for the main thread. */
+  static PersonalDictionary effectiveDictionary(Context c) {
+    return dictionary(c).over(SharedDictionary.load(c));
+  }
   public static void setDictionary(Context c, PersonalDictionary dictionary) {
     preferences(c).edit().putString("personalDictionary", dictionary.toJson()).apply();
   }
@@ -139,6 +143,7 @@ public final class VoiceController {
     sessionActive = true;
     microphoneActive = true;
     set("Starting", "Opening the microphone…");
+    SharedDictionary.refresh(context, 15 * 60_000);
     try {
       context.startForegroundService(new Intent(context, CaptureService.class)
               .setAction("START")
@@ -272,7 +277,7 @@ public final class VoiceController {
     // insertion always checks the actual editor again before commitText.
     return AppStyleApplier.process(raw, new TextPostProcessor.Options(
         cleanupLevel(context), backtrackEnabled(context), punctuationEnabled(context),
-        target == null || target.multiLine, dictionary(context)),
+        target == null || target.multiLine, effectiveDictionary(context)),
         target == null ? AppCategory.OTHER : target.category, styleMode(context));
   }
   static void publishResult(Context context, long generation, String result,

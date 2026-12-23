@@ -13,6 +13,7 @@ import android.widget.*;
 import com.murphy.localvoice.accessibility.VoiceAccessibilityService;
 import com.murphy.localvoice.asr.ModelRepository;
 import com.murphy.localvoice.core.CleanupLevel;
+import com.murphy.localvoice.core.DictionaryDownload;
 import com.murphy.localvoice.core.AppStyleMode;
 import com.murphy.localvoice.core.PersonalDictionary;
 import java.util.LinkedHashMap;
@@ -21,7 +22,7 @@ import java.util.concurrent.*;
 
 /** Explicit setup and private recovery. No audio starts when this activity opens. */
 public final class MainActivity extends Activity {
-  private TextView status, result, rawResult, setup;
+  private TextView status, result, rawResult, setup, shared;
   private RadioGroup cleanup;
   private Spinner style;
   private CheckBox backtrack;
@@ -136,6 +137,8 @@ public final class MainActivity extends Activity {
     label(body, "Turns words like “comma” and “period” into marks. The model already adds "
         + "punctuation, so leave this off to say “trial period”.", 14, 0xffa4b9af);
     dictionary = button(body, "Personal dictionary", this::showDictionary);
+    button(body, "Shared dictionary", this::showSharedDictionary);
+    shared = label(body, "", 14, 0xffa4b9af);
     label(body, "Last transcript", 21, Color.WHITE);
     result = transcript(body, 17, 0xffd9e5df);
     CheckBox showRaw = new CheckBox(this);
@@ -186,6 +189,7 @@ public final class MainActivity extends Activity {
   @Override
   public void onResume() {
     super.onResume();
+    SharedDictionary.refresh(this, 10_000);
     handler.post(refresh);
   }
   @Override
@@ -215,6 +219,7 @@ public final class MainActivity extends Activity {
     backtrack.setEnabled(!VoiceController.busy());
     punctuation.setEnabled(!VoiceController.busy());
     dictionary.setEnabled(!VoiceController.busy());
+    shared.setText(SharedDictionary.status(this));
     if (rawResult.getVisibility() == View.VISIBLE) rawResult.setText(VoiceController.rawResult(this));
     boolean recovery = VoiceController.audio(this).exists();
     retry.setEnabled(recovery && !VoiceController.busy());
@@ -234,24 +239,68 @@ public final class MainActivity extends Activity {
   }
 
   private void showDictionary() {
-    Map<String,String> entries = new LinkedHashMap<>(VoiceController.dictionary(this).entries());
-    String[] keys = entries.keySet().toArray(new String[0]);
-    String[] labels = new String[keys.length];
-    for (int i = 0; i < keys.length; i++) labels[i] = keys[i] + " → " + entries.get(keys[i]);
+    PersonalDictionary current = VoiceController.dictionary(this);
+    Map<String,String> entries = new LinkedHashMap<>(current.entries());
+    Map<String,String> snippets = new LinkedHashMap<>(current.snippets());
+    java.util.List<String> keys = new java.util.ArrayList<>(entries.keySet());
+    keys.addAll(snippets.keySet());
+    String[] labels = new String[keys.size()];
+    for (int i = 0; i < labels.length; i++)
+      labels[i] = keys.get(i) + " → "
+          + (i < entries.size() ? entries : snippets).get(keys.get(i));
+    int replacements = entries.size();
     new AlertDialog.Builder(this)
         .setTitle("Personal dictionary")
         .setItems(labels, (dialog, index) -> new AlertDialog.Builder(this)
             .setTitle("Remove replacement?")
             .setMessage(labels[index])
             .setPositiveButton("Remove", (d, w) -> {
-              entries.remove(keys[index]);
-              VoiceController.setDictionary(this, new PersonalDictionary(entries));
+              (index < replacements ? entries : snippets).remove(keys.get(index));
+              VoiceController.setDictionary(this, new PersonalDictionary(entries, snippets));
               showDictionary();
             })
             .setNegativeButton("Cancel", (d, w) -> showDictionary()).show())
         .setPositiveButton("Add phrase", (d, w) -> editDictionary(false))
         .setNeutralButton("Import JSON", (d, w) -> editDictionary(true))
         .setNegativeButton("Done", null).show();
+  }
+
+  private void showSharedDictionary() {
+    LinearLayout fields = new LinearLayout(this);
+    fields.setOrientation(LinearLayout.VERTICAL);
+    fields.setPadding(dp(20), dp(8), dp(20), 0);
+    EditText link = new EditText(this);
+    link.setHint("https://…");
+    link.setSingleLine(true);
+    link.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+        | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+    link.setText(SharedDictionary.link(this));
+    fields.addView(link, new LinearLayout.LayoutParams(-1, -2));
+    EditText password = new EditText(this);
+    password.setHint("Password");
+    password.setSingleLine(true);
+    password.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+        | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+    password.setText(SharedDictionary.password(this));
+    fields.addView(password, new LinearLayout.LayoutParams(-1, -2));
+    AlertDialog dialog = new AlertDialog.Builder(this)
+        .setTitle("Shared dictionary")
+        .setMessage("Paste the private link to your computer's dictionary file and enter its password. The app checks it "
+            + "when you open it and while you dictate. It only downloads, and keeps the last copy "
+            + "when offline. Your own entries on this phone win.")
+        .setView(fields)
+        .setPositiveButton("Save", null)
+        .setNeutralButton("Turn off", (d, w) -> SharedDictionary.setLink(this, "", ""))
+        .setNegativeButton("Cancel", null).show();
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+      String value = link.getText().toString().strip();
+      if (!DictionaryDownload.isValid(value)) {
+        link.setError("Paste the whole link, starting with https://");
+        return;
+      }
+      SharedDictionary.setLink(this, value, password.getText().toString().strip());
+      dialog.dismiss();
+    });
   }
 
   private void editDictionary(boolean importing) {
@@ -269,7 +318,7 @@ public final class MainActivity extends Activity {
     AlertDialog dialog = new AlertDialog.Builder(this)
         .setTitle(importing ? "Import replacements" : "Add replacement")
         .setMessage(importing ? "Merge pairs like [{\"spoken\":\"local voice\",\"written\":\"Local Voice\"}] "
-            + "or a Linux replacements map. Matching entries will be updated." : "Matching phrases ignore case.")
+            + "or the Linux dictionary file. Matching entries will be updated." : "Matching phrases ignore case.")
         .setView(fields)
         .setPositiveButton(importing ? "Import" : "Save", null)
         .setNegativeButton("Cancel", null).show();
@@ -277,16 +326,12 @@ public final class MainActivity extends Activity {
       if (VoiceController.busy()) return;
       try {
         String input = spoken.getText().toString().strip();
-        Map<String,String> entries = new LinkedHashMap<>(VoiceController.dictionary(this).entries());
-        Map<String,String> incoming = importing ? PersonalDictionary.fromJson(input).entries()
-            : Map.of(input, written.getText().toString().strip());
-        if (incoming.isEmpty() || (!importing && incoming.get(input).isEmpty()))
+        PersonalDictionary incoming = importing ? PersonalDictionary.fromJson(input)
+            : new PersonalDictionary(Map.of(input, written.getText().toString().strip()));
+        if (incoming.entries().isEmpty() && incoming.snippets().isEmpty()
+            || !importing && incoming.entries().get(input).isEmpty())
           throw new IllegalArgumentException("Enter a phrase and replacement");
-        for (Map.Entry<String,String> pair : incoming.entrySet()) {
-          entries.keySet().removeIf(key -> key.equalsIgnoreCase(pair.getKey()));
-          entries.put(pair.getKey(), pair.getValue());
-        }
-        VoiceController.setDictionary(this, new PersonalDictionary(entries));
+        VoiceController.setDictionary(this, incoming.over(VoiceController.dictionary(this)));
         dialog.dismiss();
         showDictionary();
       } catch (IllegalArgumentException invalid) {

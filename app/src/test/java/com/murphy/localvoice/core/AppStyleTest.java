@@ -8,7 +8,8 @@ public final class AppStyleTest {
   private static int checks;
   private static final TextPostProcessor.Options OPTIONS = new TextPostProcessor.Options(
       CleanupLevel.LIGHT, true, true, false,
-      new PersonalDictionary(Map.of("voice app", "Local Voice", "suffix", "Company.")));
+      new PersonalDictionary(Map.of("voice app", "Local Voice", "suffix", "Company."),
+          Map.of("sign off", "See you there.")));
 
   public static void main(String[] args) {
     packages(PERSONAL_MESSAGE, "com.whatsapp", "com.whatsapp.w4b", "org.thoughtcrime.securesms",
@@ -42,6 +43,7 @@ public final class AppStyleTest {
       style(s, PERSONAL_MESSAGE, AUTO, s);
     style("voice app period", WORK_MESSAGE, AUTO, "Local Voice");
     style("suffix", PERSONAL_MESSAGE, AUTO, "Company.");
+    style("Sign off.", PERSONAL_MESSAGE, AUTO, "See you there.");
     for (AppStyleMode mode : AppStyleMode.values())
       style("Um, voice app new line five bucks.", CODE, mode, "Um, Local Voice new line five bucks.");
     style("voice app new line\nperiod", PERSONAL_MESSAGE, RAW, "Local Voice new line period");
