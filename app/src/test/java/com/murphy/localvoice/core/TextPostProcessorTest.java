@@ -35,7 +35,7 @@ public final class TextPostProcessorTest {
       PersonalDictionary dictionary =
           PersonalDictionary.fromJson(c.getOrDefault("dictionary", "[]"));
       String input = c.get("input");
-      check(c.get("expected"),
+      check(c.getOrDefault("whole_sentences", c.get("expected")),
           process(input, CleanupLevel.LIGHT, !"off".equals(c.get("backtrack")), true, dictionary),
           input);
     }

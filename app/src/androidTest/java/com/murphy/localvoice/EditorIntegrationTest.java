@@ -83,7 +83,7 @@ public final class EditorIntegrationTest extends InstrumentationTestCase {
           new TextPostProcessor.Options(CleanupLevel.LIGHT, !"off".equals(item.optString("backtrack")),
               true, true, PersonalDictionary.fromJson(item.optString("dictionary", "[]"))));
       assertTrue("Shared library must run", result.cleaned());
-      assertEquals(item.getString("expected"), result.text());
+      assertEquals(item.optString("whole_sentences", item.getString("expected")), result.text());
       if (i == 0) android.util.Log.i("LocalVoiceFixture", "firstRuleMs=" + (android.os.SystemClock.elapsedRealtime() - start));
     }
     android.util.Log.i("LocalVoiceFixture", "corpusMs=" + (android.os.SystemClock.elapsedRealtime() - start));

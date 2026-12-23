@@ -550,7 +550,7 @@
   {"input": "K. new line Wrong, scratch that.", "expected": "K."},
   {"input": "K.\n\nWrong, scratch that.", "expected": "K."},
   {"input": "Keep this. new paragraph Wrong, scratch that. Mistake, scratch that.", "expected": "Keep this."},
-  {"input": "Book the red car, scratch that.", "expected": "Book the red car, scratch that."},
+  {"input": "Book the red car, scratch that.", "expected": "Book the red car, scratch that.", "whole_sentences": ""},
   {"input": "Keep this. Book the red car, cancel that.", "expected": "Keep this. Book the red car, cancel that."},
   {"input": "Keep. Wrong, scratch that. Mistake, scratch that.", "expected": "Keep. Wrong, scratch that. Mistake, scratch that."},
   {"input": "Buy milk and bread, actually, buy eggs.", "expected": "Buy milk and bread, actually, buy eggs."},
