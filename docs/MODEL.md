@@ -1,6 +1,6 @@
 # Offline model and recognizer
 
-LocalVoice Android uses NVIDIA Parakeet TDT 0.6B v3 through sherpa-onnx
+HumType uses NVIDIA Parakeet TDT 0.6B v3 through sherpa-onnx
 1.13.8. Setup downloads the model only when the user selects Download. Speech
 recognition itself performs no network requests and has no cloud fallback.
 The microphone closes before recognition; the app returns final text after

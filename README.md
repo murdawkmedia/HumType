@@ -1,10 +1,12 @@
-# LocalVoice
+# HumType
 
 Free, open source dictation for Android that never sends your voice anywhere.
 A small mic button floats beside the keyboard in your other apps. Tap it, talk, tap again,
 and the words go in at the cursor. It never presses Send.
 
-**[Download the latest APK](https://github.com/murdawkmedia/LocalVoice/releases)** · Android 13+, 64-bit ARM ·
+HumType was called LocalVoice up to 0.1.0-alpha8. It is the same app, so new versions install over the old one.
+
+**[Download the latest APK](https://github.com/murdawkmedia/HumType/releases)** · Android 13+, 64-bit ARM ·
 [Install steps](#install-and-use)
 
 - **Offline.** Speech is recognized on the phone with NVIDIA's Parakeet v3. After the
@@ -14,17 +16,23 @@ and the words go in at the cursor. It never presses Send.
   and lists, and spells your names right through a personal dictionary.
 
 This is an alpha. It is tested mostly on an emulator, so some phones and apps may
-misbehave. Please [open an issue](https://github.com/murdawkmedia/LocalVoice/issues) with the app's name and the status shown at
-the top of LocalVoice.
+misbehave. If something goes wrong, see [Something not working?](#something-not-working)
 
 ## How it behaves
 
-Tap the mic to start and stop, or hold it while speaking. Wait for **Listening**.
+Tap the mic to start and stop, or hold it while speaking. The button turns coral when it
+opens the microphone. Speak once it shows a square and a wave that follows your voice. After you
+tap stop it listens for another half second, or up to a second and a half if you are still
+talking, so your last words are not cut off. While it
+turns your words into text, the ring spins. If a tap or a dictation does not work, a few words
+beside the button say why.
 
 The original recognition and processed transcript are saved together before
 successful audio is removed. If the microphone is silenced or its route changes,
-LocalVoice tries to transcribe at least half a second of valid audio for manual
-Insert or Copy. Short or failed recordings stay private for Retry or Discard.
+HumType tries to transcribe at least half a second of valid audio for manual
+Insert or Copy. Other unfinished recordings stay in the app under **Saved recording**, to try
+again or discard. It keeps the newest five, and they never stop you from dictating. Recordings
+under half a second, or with no words in them, are removed.
 Prior plain-text results remain readable.
 
 ## Settings
@@ -35,11 +43,11 @@ Prior plain-text results remain readable.
   at the start of dictation.
 - The cleanup rules are the same Rust library the Linux setup uses. If they cannot
   run, you get the original wording and the status says so.
-- **Off** keeps hesitations and spoken numbers. **Light** removes clear English
-  hesitations and formats dates, amounts and short lists.
+- **Clean up speech** removes clear English hesitations and formats dates, amounts and
+  short lists. Turn it off to keep hesitations and spoken numbers.
   Say “one pack two walk three drive” for bullets or “number one pack number
   two walk number three drive” for numbered steps.
-- Both levels format spoken email addresses, “new line” and “new paragraph”.
+- On or off, it formats spoken email addresses, “new line” and “new paragraph”.
 - **Spoken punctuation** is off by default because the model already punctuates
   and “the trial period ends” should keep its word. Turn it on to say “comma” or
   “period”. “Remove the comma” stays literal either way.
@@ -47,11 +55,11 @@ Prior plain-text results remain readable.
   spaces in place of line breaks, including when inserting an original.
 - **Undo spoken corrections** works independently. “Meet Tuesday, actually,
   Wednesday” becomes “Meet Wednesday”. “Scratch that” removes the sentence before
-  it. Taking back everything inserts nothing; **Insert original** still has it.
+  it. Taking back everything inserts nothing; **Show original wording** still has it.
   Disable the setting to keep both attempts.
 - **Personal dictionary** lets you add a replacement or tap an entry to remove
   it. Import merges a pasted Linux dictionary file, a flat map such as
-  `{"local voice":"LocalVoice"}` or an array of `spoken`/`written` or `from`/`to` pairs.
+  `{"hum type":"HumType"}` or an array of `spoken`/`written` or `from`/`to` pairs.
   Matching ignores case and prefers the longest whole phrase. Entries stay local.
 - **Shared dictionary** (off by default) uses the same dictionary file as your computer.
   Host the file at a private HTTPS address, paste the link and enter its password if it
@@ -64,9 +72,9 @@ Prior plain-text results remain readable.
   added when the cursor sits right after a word or sentence.
 - If you moved to another field or app, the button offers **Insert** (wherever you are
   now) and, for five seconds, **Copy**. The app marks copied text as sensitive.
-- **Insert into a text field** and **Insert original** in the app put the text into the
-  next text field you tap, once, within a minute.
-- Pick a floating button size and opacity. Drag the mic to snap it to either
+- **Last dictation** in the app shows the cleaned up wording, and the original if it differs. **Insert** puts the
+  one you picked into the next text field you tap, once, within a minute.
+- Pick the floating button's size and opacity. Drag the mic to snap it to either
   edge. Tap **×** to cancel recording or transcription. A second tap within
   500 ms of starting cancels. After Stop or Cancel, wait 500 ms to start again.
 - The button hides in password, number, phone and incognito fields, and in a
@@ -78,14 +86,28 @@ Prior plain-text results remain readable.
 
 Meetings are not included.
 
+## Something not working?
+
+Open HumType. The words under the mic say what happened last. If Android has switched
+something off, **Setup** appears below them.
+
+If words are missing, tap **Show original wording** under Last dictation to see what was heard
+before cleanup.
+
+For more, open settings, turn on **Keep a problem log**, use the mic until it goes
+wrong, then tap **View log**. The log is off by default. It holds times, the phone model, which
+app you were in, what the microphone reported and how many words were heard, never your words, audio, dictionary, link or
+password. It stays on the phone unless you share it. Read it before adding it to
+[an issue](https://github.com/murdawkmedia/HumType/issues), since issues are public.
+
 ## Install and use
 
-Download the APK from [GitHub releases](https://github.com/murdawkmedia/LocalVoice/releases) on your phone and open it.
+Download the APK from [GitHub releases](https://github.com/murdawkmedia/HumType/releases) on your phone and open it.
 Android asks you to allow installs from your browser. Each release lists its SHA-256
 and signing certificate if you want to check them.
 
-1. Open LocalVoice and use the numbered setup controls for microphone/notification
-   permission, the floating button and accessibility. Android may require **Allow
+1. Open HumType and go through **Setup**: microphone and notifications, the floating
+   button and accessibility. Android may require **Allow
    restricted settings** in App info for a sideloaded app.
 2. Explicitly download the separate verified offline model (about 640 MiB). No
    other app's model or settings are accessed. The model downloads only during setup.
@@ -134,7 +156,7 @@ The fixture/test APK does not ship in the release.
 ## Source and license
 
 [Nostr hosts the primary source](https://gitworkshop.dev/npub17j3f7cuhcvjqnf7d80x6rt9hmkkhdguwg4l2th0h4qnhqketr63s6xakwv/relay.ngit.dev/local-voice-android) through ngit. GitHub mirrors it at
-[murdawkmedia/LocalVoice](https://github.com/murdawkmedia/LocalVoice), formerly `local-voice-android`, and hosts the APKs.
+[murdawkmedia/HumType](https://github.com/murdawkmedia/HumType), formerly `LocalVoice` and `local-voice-android`, and hosts the APKs.
 The [Linux application](https://github.com/murdawkmedia/local-voice) is separate.
 MIT applies to application source; dependency notices are in
 `app/src/main/assets/licenses`. Sherpa-ONNX/ONNX Runtime/Kotlin retain their terms;

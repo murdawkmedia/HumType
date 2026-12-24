@@ -1,1 +1,19 @@
-<resources><style name="AppTheme" parent="android:style/Theme.Material.NoActionBar"><item name="android:fontFamily">sans</item><item name="android:colorAccent">#8EDDBB</item><item name="android:windowLightStatusBar">false</item><item name="android:navigationBarColor">#101918</item><item name="android:windowBackground">#101918</item><item name="android:statusBarColor">#101918</item></style></resources>
+<resources>
+  <style name="AppTheme" parent="android:style/Theme.Material.NoActionBar">
+    <item name="android:fontFamily">sans-serif</item>
+    <item name="android:colorAccent">#8EDDBB</item>
+    <item name="android:windowLightStatusBar">false</item>
+    <item name="android:windowBackground">@color/ground</item>
+    <item name="android:navigationBarColor">@color/ground</item>
+    <item name="android:enforceNavigationBarContrast">false</item>
+    <item name="android:statusBarColor">@color/ground</item>
+    <item name="android:alertDialogTheme">@style/AppDialog</item>
+  </style>
+  <style name="AppDialog" parent="android:style/Theme.Material.Dialog.Alert">
+    <item name="android:colorAccent">#8EDDBB</item>
+    <item name="android:textColorPrimary">#F4EFE3</item>
+    <item name="android:textColorSecondary">#A9BDB3</item>
+    <item name="android:windowBackground">@drawable/dialog</item>
+    <item name="android:windowMinWidthMinor">88%</item>
+  </style>
+</resources>

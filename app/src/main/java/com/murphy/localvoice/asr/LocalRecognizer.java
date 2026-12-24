@@ -5,8 +5,10 @@ import com.k2fsa.sherpa.onnx.FeatureConfig;
 import com.k2fsa.sherpa.onnx.OfflineModelConfig;
 import com.k2fsa.sherpa.onnx.OfflineRecognizer;
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig;
+import com.k2fsa.sherpa.onnx.OfflineRecognizerResult;
 import com.k2fsa.sherpa.onnx.OfflineStream;
 import com.k2fsa.sherpa.onnx.OfflineTransducerModelConfig;
+import com.murphy.localvoice.ProblemLog;
 import java.io.File;
 import java.io.IOException;
 
@@ -54,7 +56,11 @@ public final class LocalRecognizer implements AutoCloseable {
             stream = recognizer.createStream();
             stream.acceptWaveform(samples, WavReader.SAMPLE_RATE);
             recognizer.decode(stream);
-            return recognizer.getResult(stream).getText();
+            OfflineRecognizerResult result = recognizer.getResult(stream);
+            float[] times = result.getTimestamps();
+            ProblemLog.add("Read " + samples.length / 16 + " ms, last word near "
+                + (times.length == 0 ? "none" : Math.round(times[times.length - 1] * 1000) + " ms"));
+            return result.getText();
         } catch (RuntimeException failure) {
             throw new IOException("Offline speech recognition failed", failure);
         } finally { if (stream != null) stream.release(); }

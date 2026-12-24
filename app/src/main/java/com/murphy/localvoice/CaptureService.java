@@ -8,6 +8,7 @@ import android.media.*;
 import android.os.*;
 import com.murphy.localvoice.accessibility.VoiceAccessibilityService;
 import com.murphy.localvoice.asr.*;
+import com.murphy.localvoice.core.StopTail;
 import com.murphy.localvoice.core.TextPostProcessor;
 import com.murphy.localvoice.recording.WavCapture;
 import java.io.*;
@@ -20,10 +21,19 @@ public final class CaptureService extends Service {
   private static final ExecutorService RECOGNITION = Executors.newSingleThreadExecutor();
   private Future<?> warm;
   private volatile boolean stop, cancel, interrupted;
+  // Set when the user taps stop. People tap on their last word, so listening goes on until they
+  // have finished it.
+  private volatile long finishing;
+  private final Runnable tailLimit = () -> {
+    if (finishing == 0) return; // A later dictation has begun.
+    stop = true;
+    stopMic();
+  };
   private volatile AudioRecord recorder;
   private volatile Thread jobThread;
-  private String pendingState, pendingMessage;
+  private String pendingState, pendingMessage, pendingNote;
   private boolean running;
+  private volatile boolean heardSound, recorderFailed;
   private long generation;
   private static LocalRecognizer cachedModel;
   private static long lastUse;
@@ -55,6 +65,7 @@ public final class CaptureService extends Service {
       return START_NOT_STICKY;
     }
     String action = intent.getAction();
+    ProblemLog.add("Service: " + action + (running ? ", session running" : ""));
     if ("INTERRUPT".equals(action)) {
       interrupted = true;
       stop = true;
@@ -75,10 +86,14 @@ public final class CaptureService extends Service {
       return START_NOT_STICKY;
     }
     if ("STOP".equals(action)) {
-      stop = true;
-      stopMic();
       if (!running)
         stopSelf();
+      else if (finishing == 0 && !stop && VoiceController.isRecording()) {
+        finishing = SystemClock.elapsedRealtime();
+        VoiceController.set("Finishing", "Catching your last words…");
+        // Only if the microphone itself has stopped answering.
+        VoiceController.MAIN.postDelayed(tailLimit, StopTail.MAX + 500);
+      }
       return START_NOT_STICKY;
     }
     if (running)
@@ -86,10 +101,12 @@ public final class CaptureService extends Service {
     running = true;
     generation = intent.getLongExtra("generation", -1);
     stop = false;
+    finishing = 0;
     cancel = false;
     interrupted = false;
     pendingState = null;
     pendingMessage = null;
+    pendingNote = null;
     try {
       if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
           != PackageManager.PERMISSION_GRANTED)
@@ -105,10 +122,10 @@ public final class CaptureService extends Service {
         }
       });
     } catch (RuntimeException e) {
+      ProblemLog.add("Microphone start refused: " + e.getClass().getSimpleName());
       VoiceController.guard.cancel();
       VoiceController.set("Start from app",
-          "Microphone start was denied. Open LocalVoice, check permissions and tap Start "
-              + "dictation.");
+          "Android refused the microphone. Check Setup in HumType, then tap the mic here.");
       try {
         startActivity(new Intent(this, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
       } catch (RuntimeException ignored) {
@@ -123,6 +140,8 @@ public final class CaptureService extends Service {
     TextPostProcessor.Result completedClean = null;
     boolean partial = false;
     warm = null;
+    heardSound = retry;
+    recorderFailed = false;
     try {
       ModelRepository models = new ModelRepository(this);
       if (!models.isReady())
@@ -133,16 +152,20 @@ public final class CaptureService extends Service {
         try {
           capture(wav, models);
         } catch (IOException loss) {
-          if (cancel || interrupted || !WavReader.canSalvage(wav, loss.getMessage())) throw loss;
+          ProblemLog.add("Recording stopped early: " + loss.getMessage());
+          recorderFailed = true;
+          if (cancel || interrupted || !VoiceController.worthKeeping(this)
+              || !WavReader.canSalvage(wav, loss.getMessage())) throw loss;
           partial = true;
+        } catch (RuntimeException broken) {
+          recorderFailed = true;
+          throw broken;
         } finally {
           closeMic();
         }
       }
       if (interrupted) {
-        terminal("Recovery available",
-            "Recording interrupted. Saved audio is available for Retry or Discard.");
-        return;
+        return; // The final step reports it.
       }
       if (cancel) {
         if (wav.exists() && !wav.delete())
@@ -150,20 +173,23 @@ public final class CaptureService extends Service {
         terminal("Ready", "Recording cancelled.");
         return;
       }
-      if (wav.length() <= 44)
+      if (!VoiceController.worthKeeping(this))
         throw new IOException("NO_AUDIO");
-      VoiceController.set("Loading model", "Microphone closed. Loading the offline model…");
+      VoiceController.set("Loading model", "The microphone is closed. Getting the speech model ready…");
       updateNotice("Preparing offline transcription…");
       if (warm != null) warm.get();
       Future<String> decode = RECOGNITION.submit(() -> {
         loadModel(models);
         if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
-        VoiceController.set("Transcribing", "Microphone closed. Transcribing on this phone…");
+        VoiceController.set("Transcribing", "Turning your words into text on this phone…");
         updateNotice("Transcribing offline…");
+        long begun = SystemClock.elapsedRealtime();
         try {
           return cachedModel.transcribe(wav);
         } finally {
           lastUse = SystemClock.elapsedRealtime();
+          ProblemLog.add("Transcribed " + (wav.length() - 44) / 32 + " ms of audio in "
+              + (lastUse - begun) + " ms");
         }
       });
       String text;
@@ -173,11 +199,7 @@ public final class CaptureService extends Service {
         decode.cancel(true);
         throw cancelled;
       }
-      if (interrupted) {
-        terminal("Recovery available",
-            "Dictation interrupted. Saved audio is available for Retry or Discard.");
-        return;
-      }
+      if (interrupted) return;
       if (cancel) {
         if (wav.exists())
           wav.delete();
@@ -188,6 +210,8 @@ public final class CaptureService extends Service {
         throw new IOException("EMPTY_RESULT");
       completedClean = VoiceController.clean(this, text);
       completedText = text;
+      ProblemLog.add("Words: " + count(text) + " recognized, " + count(completedClean.text())
+          + " after cleanup");
     } catch (Exception | LinkageError e) {
       if (cancel) {
         if (wav.exists())
@@ -195,16 +219,8 @@ public final class CaptureService extends Service {
         terminal("Ready", "Dictation cancelled. Previous transcript kept.");
         return;
       }
-      if (interrupted) {
-        terminal("Recovery available",
-            "Dictation interrupted. Saved audio is available for Retry or Discard.");
-        return;
-      }
-      String kind = e.getMessage();
-      String detail = "MODEL_NOT_READY".equals(kind)
-          ? "Download and verify the offline model in LocalVoice first."
-          : "No text inserted. Saved audio is available in LocalVoice for Retry or Discard.";
-      terminal(wav.exists() ? "Recovery available" : "Setup needed", detail);
+      if (interrupted) return;
+      fail(wav, e);
     } finally {
       closeMic();
       if (warm != null && !warm.isDone()) warm.cancel(true);
@@ -212,7 +228,7 @@ public final class CaptureService extends Service {
       TextPostProcessor.Result cleaned = completedClean;
       boolean salvaged = partial;
       long completedGeneration = generation;
-      String next = pendingState, detail = pendingMessage;
+      String next = pendingState, detail = pendingMessage, note = pendingNote;
       if (result != null)
         VoiceController.MAIN.post(() -> publishResult(result, cleaned, salvaged));
       else
@@ -221,17 +237,56 @@ public final class CaptureService extends Service {
             return;
           finish();
           if (interrupted || VoiceController.keepInterruptedAudio())
-            VoiceController.set(
-                "Recovery available", "Interrupted audio is available for Retry or Discard.");
+            VoiceController.reportInterrupted(this);
           else if (cancel) {
             if (wav.exists())
               wav.delete();
             VoiceController.set("Ready", "Dictation cancelled. Previous transcript kept.");
-          } else if (next != null)
+          } else if (next != null) {
             VoiceController.set(next, detail);
+            if (note != null) VoiceAccessibilityService.say(note);
+          }
         });
       VoiceController.MAIN.postDelayed(CaptureService::releaseIdleModel, IDLE_MS);
     }
+  }
+  /** Says what went wrong and what happens to the audio. Nothing here may block the next tap. */
+  private void fail(File wav, Throwable e) {
+    String kind = String.valueOf(e.getMessage());
+    ProblemLog.add("Failed: " + e.getClass().getSimpleName()
+        + (kind.matches("[A-Z_]+") ? " " + kind : ""));
+    switch (kind) {
+      case "MODEL_NOT_READY":
+        pendingNote = "Setup needed";
+        terminal("Setup needed", "Download the speech model in HumType first.");
+        return;
+      case "NO_AUDIO":
+        pendingNote = "Too short";
+        terminal("Ready", "That was too short. Tap once to start and again to stop, or hold the "
+            + "mic while you talk.");
+        return;
+      case "EMPTY_RESULT":
+        if (heardSound && wav.length() > 44 + 320_000) break; // Ten seconds of sound is worth a second look.
+        // The same model would hear the same nothing again, so there is nothing to retry.
+        wav.delete();
+        pendingNote = heardSound ? "No words heard" : "No sound heard";
+        terminal("Ready", heardSound ? "No words heard. Tap the mic to try again."
+            : "The microphone gave no sound. Check that microphone access is on in Android's "
+                + "quick settings, then try again.");
+        return;
+      default:
+        break;
+    }
+    String reason = "MIC_SILENCED".equals(kind) ? "Another app or Android muted the microphone."
+        : "MIC_ROUTE".equals(kind) ? "The microphone changed."
+        : kind.startsWith("MIC_") || recorderFailed ? "The microphone could not be used."
+        : "EMPTY_RESULT".equals(kind) ? "No words were recognized."
+        : "The words could not be written.";
+    pendingNote = recorderFailed || kind.startsWith("MIC_") ? "Mic problem" : "Didn't work";
+    if (VoiceController.worthKeeping(this))
+      terminal("Recovery available", reason + " The recording is saved, and the mic still works.");
+    else
+      terminal("Ready", reason + " Tap the mic to try again.");
   }
   private void terminal(String next, String message) {
     pendingState = next;
@@ -251,8 +306,10 @@ public final class CaptureService extends Service {
   private static void loadModel(ModelRepository models) throws IOException {
     if (cachedModel == null) {
       // LocalRecognizer verifies every full SHA-256 before JNI initialization.
+      long begun = SystemClock.elapsedRealtime();
       cachedModel = new LocalRecognizer(models.directory());
       lastUse = SystemClock.elapsedRealtime();
+      ProblemLog.add("Model loaded in " + (lastUse - begun) + " ms");
     }
   }
   private void capture(File wav, ModelRepository models) throws IOException {
@@ -288,6 +345,7 @@ public final class CaptureService extends Service {
       throw new IOException("MIC_ROUTE");
     if (stop || cancel)
       return;
+    ProblemLog.add("Microphone: " + (preferred == null ? "default" : "type " + preferred.getType()));
     audio.startRecording();
     VoiceController.MAIN.postDelayed(captureWarning, 540_000);
     VoiceController.MAIN.postDelayed(captureDeadline, 600_000);
@@ -298,13 +356,15 @@ public final class CaptureService extends Service {
     int routeId = -1;
     byte[] buffer = new byte[3200];
     boolean ready = false;
+    StopTail tail = new StopTail(SystemClock.elapsedRealtime());
     try (WavCapture output = new WavCapture(wav, WavCapture.MAX_BYTES)) {
       while (!stop && !cancel && output.bytes() < WavCapture.MAX_BYTES) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
             != PackageManager.PERMISSION_GRANTED)
           throw new IOException("MIC_PERMISSION_LOST");
         int n = audio.read(buffer, 0, buffer.length, AudioRecord.READ_BLOCKING);
-        if (!stop && !cancel) {
+        if (n < 0 && finishing != 0) break; // What was said is already here.
+        if (!stop && !cancel && finishing == 0) {
           if (n == AudioRecord.ERROR_DEAD_OBJECT) throw new IOException("MIC_ROUTE");
           AudioRecordingConfiguration configuration = audio.getActiveRecordingConfiguration();
           if (configuration != null && configuration.isClientSilenced())
@@ -317,19 +377,43 @@ public final class CaptureService extends Service {
         }
         if (n > 0) {
           output.append(buffer, n);
-          if (!ready && !stop) {
+          int peak = peak(buffer, n);
+          if (peak > 0) heardSound = true;
+          VoiceController.level = (float) Math.min(1, Math.sqrt(peak / 12000.0));
+          long now = SystemClock.elapsedRealtime(), tap = finishing;
+          tail.heard(peak, now);
+          if (tap != 0 && tail.done(tap, now)) {
+            ProblemLog.add("Listened " + (now - tap) + " ms after stop, last sound "
+                + Math.max(0, tail.lastVoice() - tap) + " ms after it");
+            break;
+          }
+          if (!ready && !stop && tap == 0) {
             ready = true;
-            VoiceController.set("Listening", "Listening. Tap to stop or release your hold.");
+            ProblemLog.add("First sound from the microphone");
+            VoiceController.set("Listening", "Tap to stop, or let go if you are holding.");
             updateNotice("Listening — tap Stop when finished");
           }
         }
       }
+      ProblemLog.add("Recorded " + output.bytes() / 32 + " ms, loudest " + tail.loudest() + " of 32767");
+    } finally {
+      VoiceController.level = 0;
     }
+  }
+  private static int count(String text) {
+    return text.isBlank() ? 0 : text.strip().split("\\s+").length;
+  }
+  private static int peak(byte[] pcm, int count) {
+    int peak = 0;
+    for (int i = 0; i + 1 < count; i += 2)
+      peak = Math.max(peak, Math.abs((pcm[i] & 255) | (pcm[i + 1] << 8)));
+    return peak;
   }
   // Unblock read on Stop, but release only after the capture thread leaves the read loop.
   private synchronized void stopMic() {
     VoiceController.MAIN.removeCallbacks(captureWarning);
     VoiceController.MAIN.removeCallbacks(captureDeadline);
+    VoiceController.MAIN.removeCallbacks(tailLimit);
     AudioRecord a = recorder;
     if (a != null) {
       try {
@@ -355,7 +439,7 @@ public final class CaptureService extends Service {
         new Intent(this, CaptureService.class).setAction("CANCEL"), PendingIntent.FLAG_IMMUTABLE);
     return new Notification.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_mic)
-        .setContentTitle("LocalVoice")
+        .setContentTitle("HumType")
         .setContentText(text)
         .setContentIntent(open)
         .setOngoing(true)

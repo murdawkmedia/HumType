@@ -11,6 +11,28 @@ public final class CoreContractTest {
     private static int failed;
 
     public static void main(String[] args) throws Exception {
+        run("listening goes on until the last word is finished", () -> {
+            StopTail quiet = new StopTail(0);
+            quiet.heard(9000, 1000);
+            check(!quiet.done(1000, 1400), "always wait half a second");
+            check(quiet.done(1000, 1500), "then close when it is quiet");
+            StopTail talking = new StopTail(0);
+            for (int now = 100; now <= 1900; now += 100) talking.heard(9000, now);
+            check(!talking.done(1000, 1900), "keep listening while speech goes on");
+            for (int now = 2000; now <= 2100; now += 100) talking.heard(100, now);
+            check(!talking.done(1000, 2100), "a short gap is not the end");
+            talking.heard(100, 2200);
+            check(talking.done(1000, 2200), "close after a pause");
+            for (int now = 2300; now <= 9000; now += 100) talking.heard(9000, now);
+            check(talking.done(7500, 9000), "never more than a second and a half");
+            StopTail hiss = new StopTail(0);
+            for (int now = 100; now <= 1500; now += 100) hiss.heard(8, now);
+            check(hiss.done(1000, 1500), "faint hiss is not speech");
+            StopTail soft = new StopTail(0);
+            soft.heard(9000, 500);
+            soft.heard(900, 1400);
+            check(!soft.done(1000, 1600), "a soft ending counts as speech");
+        });
         run("bounce uses second down even across 500 ms", () -> {
             GestureMachine m = gesture();
             m.onDown(0, 0, 0, false, snapshot());

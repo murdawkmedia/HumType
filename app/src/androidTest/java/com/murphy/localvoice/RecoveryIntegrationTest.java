@@ -21,7 +21,7 @@ public final class RecoveryIntegrationTest extends InstrumentationTestCase {
         VoiceController.arm(null);
         VoiceController.saveResult(app, "previous generated result");
         try (FileOutputStream f = new FileOutputStream(VoiceController.audio(app))) {
-          f.write(new byte[100]);
+          f.write(new byte[44 + 16000]);
         }
       } catch (Exception e) {
         throw new RuntimeException(e);
@@ -73,20 +73,23 @@ public final class RecoveryIntegrationTest extends InstrumentationTestCase {
       getInstrumentation().runOnMainSync(() -> {
         screen.setRecentsScreenshotEnabled(false);
         java.util.ArrayList<android.view.View> found = new java.util.ArrayList<>();
+        screen.openSettings(true);
         android.view.View root = screen.getWindow().getDecorView();
         root.findViewsWithText(found, "Spoken punctuation", android.view.View.FIND_VIEWS_WITH_TEXT);
-        android.widget.CheckBox box = (android.widget.CheckBox) found.get(0);
+        android.widget.Switch box = (android.widget.Switch) found.get(0);
         assertFalse(box.isChecked());
         assertEquals("The trial period ends.", VoiceController.clean(app, "The trial period ends.").text());
         box.performClick();
         assertEquals("Done.", VoiceController.clean(app, "Done period").text());
         box.performClick();
         assertEquals("Done period", VoiceController.clean(app, "Done period").text());
-        android.view.View body = (android.view.View) box.getParent();
+        screen.openSettings(false);
+        screen.openSettings(true);
+        android.view.View body = root;
         android.graphics.Bitmap picture = android.graphics.Bitmap.createBitmap(
             body.getWidth(), body.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
         android.graphics.Canvas canvas = new android.graphics.Canvas(picture);
-        canvas.drawColor(android.graphics.Color.BLACK);
+        canvas.drawColor(Look.GROUND);
         body.draw(canvas);
         try (FileOutputStream f = new FileOutputStream(new File(app.getFilesDir(), "settings.png"))) {
           picture.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, f);
@@ -163,7 +166,7 @@ public final class RecoveryIntegrationTest extends InstrumentationTestCase {
     });
     assertEquals("previous generated result", VoiceController.lastResult(app));
     assertTrue(VoiceController.audio(app).exists());
-    assertEquals(100L, VoiceController.audio(app).length());
+    assertEquals(16044L, VoiceController.audio(app).length());
   }
   public void testSuccessSavesResultBeforeRemovingAudio() throws Exception {
     getInstrumentation().runOnMainSync(() -> {
@@ -176,10 +179,79 @@ public final class RecoveryIntegrationTest extends InstrumentationTestCase {
     assertEquals("new generated result", VoiceController.lastResult(app));
     assertFalse(VoiceController.audio(app).exists());
   }
-  public void testExistingRecoveryBlocksNewCapture() {
-    getInstrumentation().runOnMainSync(() -> VoiceController.start(app, null));
-    assertEquals("Recovery available", VoiceController.status());
-    assertEquals(100L, VoiceController.audio(app).length());
+  private void save(int seconds) {
+    try (FileOutputStream f = new FileOutputStream(VoiceController.audio(app))) {
+      f.write(new byte[44 + 32000 * seconds]);
+    } catch (IOException e) {
+      throw new RuntimeException(e);
+    }
+  }
+  private void startAndCancel() throws Exception {
+    getInstrumentation().runOnMainSync(() -> {
+      VoiceController.start(app, null);
+      assertTrue("A saved recording must not block the mic", VoiceController.sessionActive());
+      VoiceController.cancel(app);
+    });
+    long deadline = android.os.SystemClock.elapsedRealtime() + 10000;
+    while (VoiceController.busy() && android.os.SystemClock.elapsedRealtime() < deadline) Thread.sleep(50);
+    assertFalse(VoiceController.busy());
+  }
+  public void testSavedRecordingsAreSetAsideNewestFirst() throws Exception {
+    try {
+      for (int seconds = 1; seconds <= 7; seconds++) {
+        save(seconds);
+        startAndCancel();
+      }
+      assertEquals("Only the newest are kept", VoiceController.KEEP_SAVED, VoiceController.savedCount(app));
+      getInstrumentation().runOnMainSync(() -> VoiceController.discard(app));
+      assertEquals(VoiceController.KEEP_SAVED - 1, VoiceController.savedCount(app));
+      File[] left = app.getFilesDir().listFiles((dir, name) -> name.startsWith("saved-"));
+      java.util.Arrays.sort(left);
+      assertEquals("Discard removes the newest", 44 + 32000 * 6, left[left.length - 1].length());
+      assertEquals(44 + 32000 * 3, left[0].length());
+    } finally {
+      getInstrumentation().runOnMainSync(() -> {
+        for (int i = 0; i < 8; i++) VoiceController.discard(app);
+      });
+      assertEquals(0, VoiceController.savedCount(app));
+    }
+  }
+  public void testInterruptionWithoutWordsLeavesNothingBehind() throws Exception {
+    getInstrumentation().runOnMainSync(() -> {
+      try (FileOutputStream f = new FileOutputStream(VoiceController.audio(app))) {
+        f.write(new byte[3000]);
+      } catch (IOException e) {
+        throw new RuntimeException(e);
+      }
+      long g = VoiceController.arm(null);
+      VoiceController.interrupt(app);
+      publish(g);
+    });
+    assertEquals("Ready", VoiceController.status());
+    assertEquals(0, VoiceController.savedCount(app));
+  }
+  public void testLogIsOffUntilAskedAndNeverHoldsWords() throws Exception {
+    assertFalse("Off by default", ProblemLog.enabled());
+    ProblemLog.clear(app);
+    ProblemLog.add("before");
+    assertEquals("", ProblemLog.read(app));
+    try {
+      ProblemLog.setEnabled(app, true);
+      getInstrumentation().runOnMainSync(
+          () -> publish(VoiceController.arm(null), "Zebra marmalade, um, xylophone.", false));
+      String log = ProblemLog.read(app);
+      assertTrue(log, log.contains("Android 1") && log.contains("Transcript ready"));
+      for (String word : new String[] {"zebra", "marmalade", "xylophone"})
+        assertFalse(log, log.toLowerCase().contains(word));
+      for (int i = 0; i < 1500; i++) ProblemLog.add("filler line to pass the size limit, number " + i);
+      log = ProblemLog.read(app);
+      assertTrue("Must stay small, was " + log.length(), log.length() <= ProblemLog.LIMIT + 200);
+      assertTrue("Newest lines stay", log.contains("number 1499"));
+    } finally {
+      ProblemLog.setEnabled(app, false);
+      ProblemLog.clear(app);
+    }
+    assertEquals("", ProblemLog.read(app));
   }
   public void testSetupAndCaptureCannotOverlap() {
     getInstrumentation().runOnMainSync(() -> {

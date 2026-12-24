@@ -25,6 +25,8 @@ public final class VoiceController {
   private static boolean keepAudio;
   private static volatile boolean setupActive, sessionActive, microphoneActive;
   private static volatile long ownerGeneration = -1;
+  /** Loudness of the open microphone from 0 to 1, for the moving ring only. */
+  static volatile float level;
   public static final Handler MAIN = new Handler(Looper.getMainLooper());
   private VoiceController() {}
   private static SharedPreferences preferences(Context c) {
@@ -42,7 +44,7 @@ public final class VoiceController {
   }
   public static boolean copy(Context c, String text) {
     if (text.isEmpty()) return false;
-    ClipData clip = ClipData.newPlainText("LocalVoice", text);
+    ClipData clip = ClipData.newPlainText("HumType", text);
     PersistableBundle extras = new PersistableBundle();
     extras.putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true);
     clip.getDescription().setExtras(extras);
@@ -132,8 +134,9 @@ public final class VoiceController {
   public static synchronized void start(Context context, DestinationGuard.Snapshot target) {
     if (busy())
       return;
-    if (audio(context).exists()) {
-      set("Recovery available", "Retry or discard the saved recording before starting another.");
+    if (!setAside(context)) {
+      set("Recovery available", "Could not move the saved recording. Retry or discard it first.");
+      VoiceAccessibilityService.say("Open HumType");
       return;
     }
     if (!armed)
@@ -149,9 +152,10 @@ public final class VoiceController {
               .setAction("START")
               .putExtra("generation", armedGeneration));
     } catch (RuntimeException e) {
+      ProblemLog.add("Service start refused: " + e.getClass().getSimpleName());
       retireSession();
       set("Start from app",
-          "Android requires a visible start. Open LocalVoice and tap Start dictation.");
+          "Android wants dictation started here this time. Tap the mic in HumType.");
       guard.cancel();
       try {
         context.startActivity(
@@ -188,7 +192,7 @@ public final class VoiceController {
       c.startService(new Intent(c, CaptureService.class).setAction("INTERRUPT"));
   }
   public static synchronized void retry(Context c) {
-    if (busy() || !audio(c).exists())
+    if (busy() || !bringBack(c))
       return;
     arm(null);
     armed = false;
@@ -202,13 +206,13 @@ public final class VoiceController {
               .putExtra("generation", armedGeneration));
     } catch (RuntimeException e) {
       retireSession();
-      set("Retry failed", "Open LocalVoice and try again.");
+      set("Retry failed", "Open HumType and try again.");
     }
   }
   public static synchronized void discard(Context c) {
     if (busy())
       return;
-    if (audio(c).exists() && !audio(c).delete()) {
+    if (bringBack(c) && !audio(c).delete()) {
       set("Recovery available", "Could not remove saved audio.");
       return;
     }
@@ -229,11 +233,55 @@ public final class VoiceController {
     }
   }
   public static void set(String next, String detail) {
+    if (!next.equals("Downloading model") && !(next.equals(state) && detail.equals(message)))
+      ProblemLog.add(next + ": " + detail);
     state = next;
     message = detail;
   }
+  static float level() {
+    return microphoneActive ? level : 0;
+  }
+  /** The recording in progress, or the newest one that still needs Retry or Discard. */
   public static File audio(Context c) {
     return new File(c.getFilesDir(), "recovery.wav");
+  }
+  static final int KEEP_SAVED = 5;
+  /** Older saved recordings, oldest first. */
+  private static File[] saved(Context c) {
+    File[] files = c.getFilesDir().listFiles(
+        (dir, name) -> name.startsWith("saved-") && name.endsWith(".wav"));
+    if (files == null) return new File[0];
+    java.util.Arrays.sort(files);
+    return files;
+  }
+  public static int savedCount(Context c) {
+    return saved(c).length + (audio(c).exists() ? 1 : 0);
+  }
+  /** A saved recording must never stop the microphone, so a new one moves it out of the way. */
+  private static boolean setAside(Context c) {
+    File current = audio(c);
+    if (!current.exists() || !worthKeeping(c)) return true;
+    File[] older = saved(c);
+    if (!current.renameTo(new File(c.getFilesDir(),
+            String.format(java.util.Locale.ROOT, "saved-%015d.wav", System.currentTimeMillis()))))
+      return false;
+    for (int i = 0; i <= older.length - KEEP_SAVED; i++) {
+      older[i].delete();
+      ProblemLog.add("Oldest saved recording removed, more than " + KEEP_SAVED);
+    }
+    return true;
+  }
+  private static boolean bringBack(Context c) {
+    File[] older = saved(c);
+    return audio(c).exists()
+        || (older.length > 0 && older[older.length - 1].renameTo(audio(c)));
+  }
+  /** Under half a second holds no words. Removes it, so only real speech asks for attention. */
+  static boolean worthKeeping(Context c) {
+    File wav = audio(c);
+    if (wav.length() >= 44 + 16000) return true;
+    wav.delete();
+    return false;
   }
   public static File result(Context c) {
     return new File(c.getFilesDir(), "last-result.txt");
@@ -284,8 +332,7 @@ public final class VoiceController {
       TextPostProcessor.Result cleaned, boolean cancelled, boolean interrupted, boolean partial) {
     File wav = audio(context);
     if (interrupted || keepInterruptedAudio()) {
-      set("Recovery available",
-          "Dictation interrupted. Saved audio is available for Retry or Discard.");
+      reportInterrupted(context);
       return;
     }
     if (cancelled || !guard.acceptsResult(generation)) {
@@ -304,7 +351,7 @@ public final class VoiceController {
       if (cleaned.text().isEmpty()) {
         VoiceAccessibilityService.offerCopy(false);
         set("Ready", "You took back that dictation, so nothing was inserted. "
-            + "Insert original in LocalVoice still has it.");
+            + "Insert original in HumType still has it.");
         return;
       }
       boolean requested =
@@ -320,6 +367,15 @@ public final class VoiceController {
     } catch (IOException e) {
       set("Recovery available",
           "Result could not be finalized. Saved audio is available for Retry or Discard.");
+    }
+  }
+  static void reportInterrupted(Context c) {
+    if (worthKeeping(c)) {
+      set("Recovery available", "Dictation was interrupted. The recording is saved, and the mic still works.");
+      VoiceAccessibilityService.say("Interrupted, saved");
+    } else {
+      set("Ready", "Dictation was interrupted before any words.");
+      VoiceAccessibilityService.say("Interrupted");
     }
   }
   static void saveResult(Context c, String text) throws IOException {
