@@ -1,1 +1,1 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><activity android:name="com.murphy.localvoice.fixture.StandaloneEditorActivity" android:exported="true"/></application></manifest>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application><activity android:name="com.murdawkmedia.humtype.fixture.StandaloneEditorActivity" android:exported="true"/></application></manifest>

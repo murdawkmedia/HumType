@@ -1,0 +1,14 @@
+Tap the floating mic, talk, tap again, and your words go in at the cursor. HumType works in your other apps and your keyboard stays as it is. It never presses Send.
+
+Speech is recognized on the phone. After a one-time download of the speech model (about 640 MiB, from Hugging Face), dictation works in airplane mode. There is no account, advertising or tracking.
+
+• Drops "um" and handles spoken corrections: "Meet Tuesday, actually, Wednesday" becomes "Meet Wednesday"
+• Formats amounts, dates, short lists and email addresses
+• Learns names and spellings through a personal dictionary
+• Hides in password fields and in a list of banking, payment and password apps
+
+Needs Android 13 or later on a 64-bit ARM phone. Cleanup of "um", corrections and numbers is English only.
+
+HumType asks for the microphone, permission to show over other apps, and accessibility access. It uses accessibility to find the text field you are in and put the words there.
+
+This is an early version, tested mostly on an emulator. Much of its code was written with AI tools. Report problems at https://github.com/murdawkmedia/HumType/issues

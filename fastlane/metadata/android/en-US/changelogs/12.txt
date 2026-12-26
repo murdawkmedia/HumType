@@ -1,0 +1,1 @@
+HumType now has its own app ID, so this version installs as a new app beside LocalVoice or an earlier HumType. Set it up, check that it works, then uninstall the old one. Your settings and speech model do not carry over. Later versions will update normally.

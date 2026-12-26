@@ -4,7 +4,9 @@ Free, open source dictation for Android that never sends your voice anywhere.
 A small mic button floats beside the keyboard in your other apps. Tap it, talk, tap again,
 and the words go in at the cursor. It never presses Send.
 
-HumType was called LocalVoice up to 0.1.0-alpha8. It is the same app, so new versions install over the old one.
+**Coming from LocalVoice, or HumType 0.1.0-alpha11 or earlier?** Version 0.1.0-alpha12 has a new app ID, so it installs
+as a separate app. Set it up, check that it works, then uninstall the old one. Settings and the speech model do not
+carry over. Later versions update normally.
 
 **[Download the latest APK](https://github.com/murdawkmedia/HumType/releases)** · Android 13+, 64-bit ARM ·
 [Install steps](#install-and-use)
@@ -105,6 +107,9 @@ password. It stays on the phone unless you share it. Read it before adding it to
 Download the APK from [GitHub releases](https://github.com/murdawkmedia/HumType/releases) on your phone and open it.
 Android asks you to allow installs from your browser. Each release lists its SHA-256
 and signing certificate if you want to check them.
+
+To get updates, add `https://github.com/murdawkmedia/HumType` in [Obtainium](https://obtainium.imranr.dev) and turn on
+**Include prereleases**.
 
 1. Open HumType and go through **Setup**: microphone and notifications, the floating
    button and accessibility. Android may require **Allow

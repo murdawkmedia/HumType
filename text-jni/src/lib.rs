@@ -18,7 +18,7 @@ fn text(env: &JNIEnv, bytes: &JByteArray) -> Option<String> {
 
 /// UTF-8 in and out. Null means the caller should keep the original text.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_murphy_localvoice_core_NativeText_process(
+pub extern "system" fn Java_com_murdawkmedia_humtype_core_NativeText_process(
     env: JNIEnv,
     _: JClass,
     input: JByteArray,

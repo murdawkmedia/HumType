@@ -4,9 +4,9 @@ require(selectedAbis.isNotEmpty() && selectedAbis.all { it in listOf("arm64-v8a"
 android {
  useLibrary("android.test.runner", false)
  useLibrary("android.test.base", false)
- namespace = "com.murphy.localvoice"
+ namespace = "com.murdawkmedia.humtype"
  compileSdk = 37
- defaultConfig { applicationId = "com.murphy.localvoice"; minSdk = 33; targetSdk = 37; versionCode = 11; versionName = "0.1.0-alpha11"; testInstrumentationRunner = "com.murphy.localvoice.LocalVoiceTestRunner"; ndk { abiFilters += selectedAbis } }
+ defaultConfig { applicationId = "com.murdawkmedia.humtype"; minSdk = 33; targetSdk = 37; versionCode = 12; versionName = "0.1.0-alpha12"; testInstrumentationRunner = "com.murdawkmedia.humtype.LocalVoiceTestRunner"; ndk { abiFilters += selectedAbis } }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  signingConfigs { create("personal") {
    val keys = System.getenv("LOCAL_VOICE_SIGNING_DIR")?.let { file(it) }
