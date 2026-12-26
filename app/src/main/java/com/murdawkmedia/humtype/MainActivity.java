@@ -21,6 +21,7 @@ import java.util.concurrent.*;
 
 /** Explicit setup and private recovery. No audio starts when this activity opens. */
 public final class MainActivity extends Activity {
+  private static final int[] SIZES = {85, 100, 115, 160}, QUIET = {0, 3, 6};
   private Look look;
   private ScrollView home, settings;
   private LinearLayout homeBody, settingsBody, sheet, setupCard, savedCard, tools;
@@ -243,6 +244,7 @@ public final class MainActivity extends Activity {
     addWriting();
     addDictionary();
     addButtonLook();
+    addEasier();
     addLog();
     look.hint(settingsBody, "Everything happens on this phone. No account, cloud or tracking, and the "
         + "microphone closes before transcription starts.\n\nSpeech model: Parakeet TDT 0.6B v3 by "
@@ -280,14 +282,41 @@ public final class MainActivity extends Activity {
     SharedPreferences bubble = getSharedPreferences("bubble", MODE_PRIVATE);
     LinearLayout card = look.card(settingsBody, "Floating button");
     look.text(card, "Size", 14, Look.MUTED);
-    look.choice(card, "Floating button size", new String[] {"Compact", "Normal", "Large"},
-        (bubble.getInt("size", 100) - 85) / 15,
-        index -> bubble.edit().putInt("size", 85 + index * 15).apply());
+    look.choice(card, "Floating button size", new String[] {"Small", "Normal", "Large", "Largest"},
+        java.util.Arrays.binarySearch(SIZES, bubble.getInt("size", 100)),
+        index -> bubble.edit().putInt("size", SIZES[index]).apply());
     look.divider(card);
     look.text(card, "Opacity", 14, Look.MUTED);
     look.choice(card, "Floating button opacity", new String[] {"60%", "80%", "100%"},
         (bubble.getInt("opacity", 100) - 60) / 20,
         index -> bubble.edit().putInt("opacity", 60 + index * 20).apply());
+  }
+  /** For anyone who finds a small button, a second tap or a steady finger hard. */
+  private void addEasier() {
+    SharedPreferences bubble = getSharedPreferences("bubble", MODE_PRIVATE);
+    LinearLayout card = look.card(settingsBody, "Easier to use");
+    look.text(card, "Stop when you go quiet", 16, Look.CREAM);
+    look.choice(card, "Stop when you go quiet", new String[] {"Off", "3 seconds", "6 seconds"},
+        java.util.Arrays.binarySearch(QUIET, VoiceController.stopAfterQuiet(this)),
+        index -> VoiceController.setStopAfterQuiet(this, QUIET[index]));
+    look.hint(card, "Finishes without a second tap. It waits for your first words, however long "
+        + "that takes. In a noisy room you may still need to tap.");
+    look.divider(card);
+    look.toggle(card, "Ignore shaky taps", bubble.getBoolean("steady", false),
+        on -> bubble.edit().putBoolean("steady", on).apply());
+    look.hint(card, "A long or slightly sliding press counts as one tap, and an extra tap within a "
+        + "second does nothing. Holding to talk is off. To move the button, drag it further.");
+    look.divider(card);
+    look.row(card, "Start without the button", () -> new AlertDialog.Builder(this)
+        .setTitle("Start without the button")
+        .setMessage("In Android's Accessibility settings, open “" + getString(R.string.shortcut_name)
+            + "” and turn on its shortcut. Android lets you choose how to use it, such as holding "
+            + "both volume keys.\n\nThen tap a text field, use the shortcut and talk. Use it again "
+            + "to stop.")
+        .setPositiveButton("Open settings",
+            (d, w) -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+        .setNegativeButton("Cancel", null).show())[0]
+        .setText("Use the volume keys or another Android shortcut");
   }
   private void addLog() {
     LinearLayout card = look.card(settingsBody, "Something not working?");

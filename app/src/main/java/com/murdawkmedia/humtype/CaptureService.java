@@ -357,6 +357,7 @@ public final class CaptureService extends Service {
     byte[] buffer = new byte[3200];
     boolean ready = false;
     StopTail tail = new StopTail(SystemClock.elapsedRealtime());
+    int quiet = VoiceController.stopAfterQuiet(this);
     try (WavCapture output = new WavCapture(wav, WavCapture.MAX_BYTES)) {
       while (!stop && !cancel && output.bytes() < WavCapture.MAX_BYTES) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO)
@@ -387,10 +388,16 @@ public final class CaptureService extends Service {
                 + Math.max(0, tail.lastVoice() - tap) + " ms after it");
             break;
           }
+          if (tap == 0 && quiet > 0 && tail.wentQuiet(quiet * 1000L, now)) {
+            ProblemLog.add("Stopped by itself after " + quiet + " quiet seconds");
+            break;
+          }
           if (!ready && !stop && tap == 0) {
             ready = true;
             ProblemLog.add("First sound from the microphone");
-            VoiceController.set("Listening", "Tap to stop, or let go if you are holding.");
+            VoiceController.set("Listening", quiet > 0
+                ? "Stops by itself when you have been quiet for " + quiet + " seconds."
+                : "Tap to stop, or let go if you are holding.");
             updateNotice("Listening — tap Stop when finished");
           }
         }

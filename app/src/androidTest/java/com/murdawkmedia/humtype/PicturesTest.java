@@ -133,8 +133,11 @@ public final class PicturesTest extends InstrumentationTestCase {
       getInstrumentation().runOnMainSync(() -> VoiceAccessibilityService.offerCopy(true));
       Thread.sleep(700);
       getInstrumentation().runOnMainSync(() -> draw(shown, "bubble-6-insert", 0xffe8e8e8));
+      app.getSharedPreferences("bubble", 0).edit().putInt("size", 160).commit();
+      snap(shown, "bubble-7-largest", true, true, "Listening");
     } finally {
       session(false, false, "Ready", "Fixture done");
+      app.getSharedPreferences("bubble", 0).edit().remove("size").commit();
       getInstrumentation().runOnMainSync(() -> VoiceAccessibilityService.offerCopy(false));
       VoiceController.result(app).delete();
       getInstrumentation().runOnMainSync(fixture::finish);

@@ -25,26 +25,43 @@ public final class GestureMachine {
     private boolean alreadyRecording;
     private boolean holdStarted;
     private boolean dragged;
-    private static final long GUARD_MS = 500;
-    private long lastFinish = -GUARD_MS;
-    private long toggleStart = -GUARD_MS;
+    private final boolean steady;
+    private final long guard;
+    private long lastFinish;
+    private long toggleStart;
     private long downTime;
     private float downX;
     private float downY;
     private DestinationGuard.Snapshot initialTarget;
 
     public GestureMachine(long holdThresholdMillis, float dragSlop) {
+        this(holdThresholdMillis, dragSlop, 500, false);
+    }
+
+    /**
+     * For hands that shake: a press of any length is one tap, and another press within a second is
+     * ignored. It never cancels, and nothing has to be held.
+     */
+    public static GestureMachine steady(float dragSlop) {
+        return new GestureMachine(Long.MAX_VALUE, dragSlop, 1000, true);
+    }
+
+    private GestureMachine(long holdThresholdMillis, float dragSlop, long guard, boolean steady) {
         if (holdThresholdMillis <= 0 || !Float.isFinite(dragSlop) || dragSlop < 0) {
             throw new IllegalArgumentException("Invalid gesture thresholds");
         }
         this.holdThresholdMillis = holdThresholdMillis;
         this.dragSlopSquared = (double) dragSlop * dragSlop;
+        this.guard = guard;
+        this.steady = steady;
+        lastFinish = toggleStart = -guard;
     }
 
     /** Capture the editor at pointer down; never substitute an editor at START or release. */
     public synchronized Event onDown(long time, float x, float y, boolean alreadyRecording,
             DestinationGuard.Snapshot target) {
-        if (down || time < 0 || time - lastFinish < GUARD_MS || !Float.isFinite(x) || !Float.isFinite(y)) return NONE;
+        if (down || time < 0 || time - lastFinish < guard || !Float.isFinite(x) || !Float.isFinite(y)
+                || steady && time - toggleStart < guard) return NONE;
         down = true;
         downTime = time;
         downX = x;
@@ -87,7 +104,7 @@ public final class GestureMachine {
         }
         Action action = holdStarted || alreadyRecording ? Action.STOP : Action.START;
         // Use the second pointer-down time so a release across the boundary still bounces.
-        if (alreadyRecording && downTime - toggleStart < GUARD_MS
+        if (alreadyRecording && downTime - toggleStart < guard
                 && time - downTime < holdThresholdMillis) action = Action.CANCEL;
         // A delayed/missing hold timer must not turn an intended release into a latched recording.
         if (!holdStarted && !alreadyRecording && time - downTime >= holdThresholdMillis) {
@@ -103,7 +120,7 @@ public final class GestureMachine {
 
     public synchronized void onFinished(long time) {
         lastFinish = time;
-        toggleStart = -GUARD_MS;
+        toggleStart = -guard;
         reset();
     }
 

@@ -5,4 +5,4 @@ license: MIT
 website: https://www.murdawkmedia.com/humtype
 tags: [dictation, voice-typing, speech-to-text, offline, accessibility]
 metadata_sources: [fastlane]
-release_notes: ./fastlane/metadata/android/en-US/changelogs/12.txt
+release_notes: ./fastlane/metadata/android/en-US/changelogs/13.txt

@@ -6,7 +6,7 @@ android {
  useLibrary("android.test.base", false)
  namespace = "com.murdawkmedia.humtype"
  compileSdk = 37
- defaultConfig { applicationId = "com.murdawkmedia.humtype"; minSdk = 33; targetSdk = 37; versionCode = 12; versionName = "0.1.0-alpha12"; testInstrumentationRunner = "com.murdawkmedia.humtype.LocalVoiceTestRunner"; ndk { abiFilters += selectedAbis } }
+ defaultConfig { applicationId = "com.murdawkmedia.humtype"; minSdk = 33; targetSdk = 37; versionCode = 13; versionName = "0.1.0-alpha13"; testInstrumentationRunner = "com.murdawkmedia.humtype.LocalVoiceTestRunner"; ndk { abiFilters += selectedAbis } }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  signingConfigs { create("personal") {
    val keys = System.getenv("LOCAL_VOICE_SIGNING_DIR")?.let { file(it) }

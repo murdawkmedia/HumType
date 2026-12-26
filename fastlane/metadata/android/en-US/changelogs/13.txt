@@ -1,0 +1,7 @@
+Easier to use if typing or tapping is hard:
+• Start and stop with the volume keys or another Android accessibility shortcut
+• Stop by itself after 3 or 6 quiet seconds
+• Ignore shaky taps
+• A larger button size
+• Two short buzzes when the microphone closes
+Find these in Settings. The first three are off until you turn them on.

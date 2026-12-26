@@ -33,6 +33,34 @@ public final class CoreContractTest {
             soft.heard(900, 1400);
             check(!soft.done(1000, 1600), "a soft ending counts as speech");
         });
+        run("stops after quiet, but never before the first words", () -> {
+            StopTail tail = new StopTail(0);
+            for (int now = 100; now <= 20000; now += 100) tail.heard(120, now);
+            check(!tail.wentQuiet(3000, 20000), "a quiet room is not the end");
+            tail.heard(9000, 20100);
+            tail.heard(9000, 20200);
+            check(!tail.wentQuiet(3000, 40000), "a bump or the buzz is not speech");
+            for (int now = 40100; now <= 41000; now += 100) tail.heard(6000, now);
+            for (int now = 41100; now <= 43900; now += 100) tail.heard(120, now);
+            check(!tail.wentQuiet(3000, 43900), "a pause to think is allowed");
+            check(tail.wentQuiet(3000, 44000), "then stop");
+        });
+        run("shaky taps start once and stop once", () -> {
+            GestureMachine m = GestureMachine.steady(10);
+            m.onDown(0, 0, 0, false, snapshot());
+            action(m.onTime(900), GestureMachine.Action.NONE);
+            m.onMove(1000, 6, 6);
+            action(m.onUp(2000, 6, 6), GestureMachine.Action.START);
+            m.onDown(2999, 0, 0, true, snapshot());
+            action(m.onUp(3100, 0, 0), GestureMachine.Action.NONE);
+            m.onDown(3200, 0, 0, true, snapshot());
+            action(m.onUp(5000, 0, 0), GestureMachine.Action.STOP);
+            m.onDown(5999, 0, 0, false, snapshot());
+            action(m.onUp(6010, 0, 0), GestureMachine.Action.NONE);
+            m.onDown(6100, 0, 0, false, snapshot());
+            m.onMove(6200, 40, 0);
+            action(m.onUp(6300, 40, 0), GestureMachine.Action.NONE);
+        });
         run("bounce uses second down even across 500 ms", () -> {
             GestureMachine m = gesture();
             m.onDown(0, 0, 0, false, snapshot());

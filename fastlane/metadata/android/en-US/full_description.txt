@@ -5,6 +5,7 @@ Speech is recognized on the phone. After a one-time download of the speech model
 • Drops "um" and handles spoken corrections: "Meet Tuesday, actually, Wednesday" becomes "Meet Wednesday"
 • Formats amounts, dates, short lists and email addresses
 • Learns names and spellings through a personal dictionary
+• Can start from the volume keys, stop by itself when you go quiet, ignore shaky taps and show a larger button, for people who find typing or tapping hard
 • Hides in password fields and in a list of banking, payment and password apps
 
 Needs Android 13 or later on a 64-bit ARM phone. Cleanup of "um", corrections and numbers is English only.

@@ -16,6 +16,8 @@ carry over. Later versions update normally.
 - **No account, ads, tracking or subscription.** Your keyboard stays as it is.
 - **Cleans up as it goes.** Drops "um", handles "scratch that", formats amounts, dates
   and lists, and spells your names right through a personal dictionary.
+- **Easier on your hands.** For anyone who finds typing or small buttons hard: start with the volume
+  keys, let it stop by itself, use a larger button and ignore shaky taps. See [Easier to use](#easier-to-use).
 
 This is an alpha. It is tested mostly on an emulator, so some phones and apps may
 misbehave. If something goes wrong, see [Something not working?](#something-not-working)
@@ -87,6 +89,27 @@ Prior plain-text results remain readable.
   minutes recording stops and transcription starts automatically.
 
 Meetings are not included.
+
+## Easier to use
+
+These are off until you turn them on in Settings, except the buzz.
+
+- **Start without the button.** HumType adds **HumType start and stop** to Android's Accessibility settings. Turn on its
+  shortcut there and pick how to use it, such as holding both volume keys. Tap a text field, use the shortcut and
+  talk, then use it again to stop. It works with the keyboard closed. Only Android itself can trigger it, so other
+  apps cannot make HumType listen.
+- **Stop when you go quiet** ends the dictation after 3 or 6 seconds of quiet, with no second tap. It waits for your
+  first words, however long that takes. In a noisy room it may not notice the quiet, so tap as usual.
+- **Ignore shaky taps** counts a long or slightly sliding press as one tap and ignores another tap within a second.
+  Holding to talk is off while this is on.
+- **Largest** makes the floating button about 60% bigger than normal.
+- You feel one short buzz when the microphone opens and two when it has closed.
+
+The buttons have names for screen readers such as TalkBack, and activating the mic from one works like a tap.
+
+You still need to tap or focus a text field first, and HumType types words only: it does not control the phone by voice.
+Android's [Voice Access](https://support.google.com/accessibility/android/answer/6151848) does that.
+If something here does not work for you, please [say so](https://github.com/murdawkmedia/HumType/issues).
 
 ## Something not working?
 

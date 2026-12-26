@@ -84,6 +84,13 @@ public final class VoiceController {
   public static void setPunctuationEnabled(Context c, boolean enabled) {
     preferences(c).edit().putBoolean("spokenPunctuation", enabled).apply();
   }
+  /** Seconds of quiet that end a dictation without a tap, or 0 to wait for the tap. */
+  public static int stopAfterQuiet(Context c) {
+    return preferences(c).getInt("stopAfterQuiet", 0);
+  }
+  public static void setStopAfterQuiet(Context c, int seconds) {
+    preferences(c).edit().putInt("stopAfterQuiet", seconds).apply();
+  }
   public static PersonalDictionary dictionary(Context c) {
     try {
       return PersonalDictionary.fromJson(preferences(c).getString("personalDictionary", "[]"));

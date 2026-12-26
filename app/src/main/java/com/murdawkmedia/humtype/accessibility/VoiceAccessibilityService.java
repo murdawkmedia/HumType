@@ -78,8 +78,9 @@ public final class VoiceAccessibilityService extends AccessibilityService {
   }
   private WindowManager.LayoutParams layout;
   private boolean shown;
-  private String previousState = "";
+  private boolean wasOpen;
   private GestureMachine gestures;
+  private boolean steady;
   private float dragSlop;
   private float downX, downY;
   private int startX, startY;
@@ -115,8 +116,6 @@ public final class VoiceAccessibilityService extends AccessibilityService {
   protected void onServiceConnected() {
     super.onServiceConnected();
     instance = new java.lang.ref.WeakReference<>(this);
-    dragSlop = dp(12);
-    gestures = new GestureMachine(350, dragSlop);
     windows = getSystemService(WindowManager.class);
     ProblemLog.add("Accessibility connected");
     handler.post(tick);
@@ -179,6 +178,34 @@ public final class VoiceAccessibilityService extends AccessibilityService {
         && (info.imeOptions & EditorInfo.IME_MASK_ACTION) != EditorInfo.IME_ACTION_SEND;
     return new DestinationGuard.Snapshot(info.packageName, node.getWindowId(),
         "field-" + node.hashCode(), session, secret, multiLine);
+  }
+  /**
+   * Android's own shortcut, such as holding both volume keys, starts and stops without the button.
+   * It takes the focus for a moment, so wait for the text field to have it again.
+   */
+  public static void toggle(Context context) {
+    ProblemLog.add("Shortcut used, " + VoiceController.status());
+    VoiceAccessibilityService s = instance.get();
+    if (VoiceController.isRecording()) VoiceController.stop(context);
+    else if (s == null) tell(context, "Finish Setup in HumType first");
+    else if (VoiceController.busy()) tell(context, "HumType is still working on your last words");
+    else s.startInField(SystemClock.uptimeMillis() + 2000);
+  }
+  private void startInField(long until) {
+    if (VoiceController.busy() || getSystemService(KeyguardManager.class).isKeyguardLocked()) return;
+    DestinationGuard.Snapshot target = snapshot();
+    if (DestinationGuard.eligible(target)) {
+      VoiceController.arm(target);
+      VoiceController.start(this, target);
+    } else if (SystemClock.uptimeMillis() < until) {
+      handler.postDelayed(() -> startInField(until), 100);
+    } else {
+      tell(this, target == null ? "Tap a text field first" : "HumType does not work in this field");
+    }
+  }
+  /** The button may be hidden here. A screen reader speaks these. */
+  private static void tell(Context context, String words) {
+    Toast.makeText(context, words, Toast.LENGTH_LONG).show();
   }
   private static boolean protectedType(int type) {
     int cls = type & InputType.TYPE_MASK_CLASS;
@@ -250,11 +277,13 @@ public final class VoiceAccessibilityService extends AccessibilityService {
   private void refresh() {
     if (windows == null)
       return;
+    feel();
     boolean locked = getSystemService(KeyguardManager.class).isKeyguardLocked();
     DestinationGuard.Snapshot target = locked ? null : snapshot();
     if (locked && VoiceController.busy())
       VoiceController.interrupt(this);
-    boolean keyboard = false;
+    // The shortcut works with the keyboard closed, and still needs Cancel and what went wrong.
+    boolean keyboard = VoiceController.sessionActive() || SystemClock.uptimeMillis() < noteUntil;
     for (AccessibilityWindowInfo w : getWindows())
       if (w.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
         keyboard = true;
@@ -278,12 +307,11 @@ public final class VoiceAccessibilityService extends AccessibilityService {
     if (!shown) show();
     if (!shown) return;
     applyAppearance();
-    String state = VoiceController.status();
     mic.setState(MicView.currentState());
     wave.setState(MicView.currentState());
     wave.setVisibility(MicView.currentState() == MicView.LISTENING ? View.VISIBLE : View.GONE);
     mic.setContentDescription(MicView.currentState() != MicView.WORKING && VoiceController.isRecording() ? "Stop dictation"
-        : VoiceController.busy() ? "Working on your dictation" : "Tap or hold to dictate");
+        : VoiceController.busy() ? "Working on your dictation" : steady ? "Tap to dictate" : "Tap or hold to dictate");
     boolean noted = SystemClock.uptimeMillis() < noteUntil && !VoiceController.isRecording();
     if (noted && !note.getText().toString().equals(noteText)) note.setText(noteText);
     note.setVisibility(noted ? View.VISIBLE : View.GONE);
@@ -301,12 +329,18 @@ public final class VoiceAccessibilityService extends AccessibilityService {
       copyUntil = now + 5000;
     }
     copy.setVisibility(available && now < copyUntil ? View.VISIBLE : View.GONE);
-    if (state.equals("Listening") && !previousState.equals(state)) {
-      Vibrator vibrator = getSystemService(Vibrator.class);
-      if (vibrator != null)
-        vibrator.vibrate(VibrationEffect.createOneShot(15, VibrationEffect.DEFAULT_AMPLITUDE));
-    }
-    previousState = state;
+  }
+  /** One short buzz when the microphone opens and two once it has closed, to feel without looking. */
+  private void feel() {
+    String state = VoiceController.status();
+    boolean open = VoiceController.isRecording()
+        && (state.equals("Listening") || state.equals("Finishing"));
+    if (open == wasOpen) return;
+    wasOpen = open;
+    Vibrator vibrator = getSystemService(Vibrator.class);
+    if (vibrator != null)
+      vibrator.vibrate(open ? VibrationEffect.createOneShot(15, VibrationEffect.DEFAULT_AMPLITUDE)
+          : VibrationEffect.createWaveform(new long[] {0, 15, 90, 15}, -1));
   }
   private String selectedText() {
     return originalSelected ? VoiceController.rawResult(this) : VoiceController.lastResult(this);
@@ -361,6 +395,9 @@ public final class VoiceAccessibilityService extends AccessibilityService {
             | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
         PixelFormat.TRANSLUCENT);
     SharedPreferences prefs = getSharedPreferences("bubble", MODE_PRIVATE);
+    steady = prefs.getBoolean("steady", false);
+    dragSlop = dp(steady ? 48 : 12);
+    gestures = steady ? GestureMachine.steady(dragSlop) : new GestureMachine(350, dragSlop);
     int screen = windows.getCurrentWindowMetrics().getBounds().width();
     rightEdge = prefs.getBoolean("right", prefs.getInt("x", screen) >= screen / 2);
     pinToEdge();
@@ -489,6 +526,8 @@ public final class VoiceAccessibilityService extends AccessibilityService {
         }
         return true;
       case MotionEvent.ACTION_POINTER_DOWN:
+        if (steady) return true; // A second finger that lands by accident.
+        // Falls through.
       case MotionEvent.ACTION_CANCEL:
         setPressed(false);
         dragging = false;
@@ -521,7 +560,7 @@ public final class VoiceAccessibilityService extends AccessibilityService {
     android.graphics.Rect bounds = windows.getCurrentWindowMetrics().getBounds();
     int width = bubble.getWidth() > 0 ? bubble.getWidth() : dp(64);
     layout.x = BubbleLayoutMath.clampX(layout.x, bounds.width(), width, dp(4));
-    layout.y = Math.max(dp(32), Math.min(layout.y, bounds.height() - dp(80)));
+    layout.y = Math.max(dp(32), Math.min(layout.y, bounds.height() - layout.height - dp(20)));
   }
   /** Measured from its own edge, so it can grow and shrink without being moved. */
   private void pinToEdge() {

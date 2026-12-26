@@ -144,6 +144,88 @@ public final class MicrophoneIntegrationTest extends InstrumentationTestCase {
     pressMic(60);
     assertListening("The mic must work again after a short hold");
   }
+  private String shell(String command) throws Exception {
+    UiAutomation automation = getInstrumentation().getUiAutomation(
+        UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+    try (InputStream out = new android.os.ParcelFileDescriptor.AutoCloseInputStream(
+        automation.executeShellCommand(command))) {
+      return new String(out.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).strip();
+    }
+  }
+  /** The person's route: Android's own shortcut, with the keyboard closed and no button to tap. */
+  public void testVolumeKeysStartAndStopWithoutTheButton() throws Exception {
+    String target = fixture.getPackageName() + "/" + ShortcutActivity.class.getName();
+    String keys = "input keycombination -t 3600 KEYCODE_VOLUME_UP KEYCODE_VOLUME_DOWN";
+    shell("settings put secure accessibility_shortcut_dialog_shown 1");
+    shell("settings put secure accessibility_shortcut_target_service " + target);
+    try {
+      getInstrumentation().runOnMainSync(() -> fixture.getSystemService(
+          android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(
+              fixture.editor.getWindowToken(), 0));
+      Thread.sleep(1500);
+      assertNull("The button must be hidden", findMic());
+      shell(keys);
+      assertListening("The shortcut must start dictation");
+      Thread.sleep(500);
+      assertNotNull("The button must show while it listens", findMic());
+      shell(keys);
+      waitUntilIdle();
+      String log = ProblemLog.read(fixture);
+      assertTrue(log, log.contains("ms after stop"));
+    } finally {
+      shell("settings delete secure accessibility_shortcut_target_service");
+    }
+  }
+  /** Otherwise any app could make this one listen. User 2000, because root may open anything. */
+  public void testOtherAppsCannotUseTheShortcut() throws Exception {
+    UiAutomation automation = getInstrumentation().getUiAutomation(
+        UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES);
+    android.os.ParcelFileDescriptor[] pipes = automation.executeShellCommandRwe(
+        "su 2000 am start -n " + fixture.getPackageName() + "/" + ShortcutActivity.class.getName());
+    pipes[0].close();
+    pipes[1].close();
+    try (InputStream errors = new android.os.ParcelFileDescriptor.AutoCloseInputStream(pipes[2])) {
+      String refused = new String(errors.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+      assertTrue(refused, refused.contains("requires android.permission.BIND_ACCESSIBILITY_SERVICE"));
+    }
+    Thread.sleep(2500);
+    assertFalse(VoiceController.busy());
+    assertFalse(ProblemLog.read(fixture).contains("Shortcut used"));
+  }
+  public void testShakyTapsCountOnce() throws Exception {
+    android.content.SharedPreferences bubble = fixture.getSharedPreferences("bubble", 0);
+    bubble.edit().putBoolean("steady", true).putInt("size", 160).commit();
+    try {
+      getInstrumentation().runOnMainSync(() -> fixture.getSystemService(
+          android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(
+              fixture.editor.getWindowToken(), 0)); // The button reads its settings when it appears.
+      Thread.sleep(1500);
+      pressMic(900);
+      assertListening("A long press must count as a tap");
+      Thread.sleep(200);
+      pressMic(60);
+      Thread.sleep(400);
+      assertEquals("Listening", VoiceController.status());
+      Thread.sleep(800);
+      pressMic(900);
+      waitUntilIdle();
+      String log = ProblemLog.read(fixture);
+      assertTrue(log, log.contains("ms after stop"));
+    } finally {
+      bubble.edit().remove("steady").remove("size").commit();
+    }
+  }
+  public void testSilenceBeforeTheFirstWordsNeverStops() throws Exception {
+    VoiceController.setStopAfterQuiet(fixture, 3);
+    try {
+      pressMic(60);
+      assertListening("First tap must record");
+      Thread.sleep(5000);
+      assertEquals("Listening", VoiceController.status());
+    } finally {
+      VoiceController.setStopAfterQuiet(fixture, 0);
+    }
+  }
   /** The button changes width with every message, and must stay where it can be tapped. */
   public void testButtonStaysAtItsEdgeAndTakesTaps() throws Exception {
     int screen = fixture.getWindowManager().getCurrentWindowMetrics().getBounds().width();
